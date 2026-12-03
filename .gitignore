@@ -1,0 +1,18 @@
+# Môi trường Python và tệp tạm
+.venv/
+__pycache__/
+*.pyc
+*.moi
+
+# Dữ liệu riêng của từng máy / người dùng — không đưa lên GitHub
+ket_noi.json
+cai_dat.json
+nhac_trend/
+logo/
+phong_chu/
+mau_dung/
+video_goc/
+video_xuat/
+video_doi_thu/
+xuat_ban/
+.claude/

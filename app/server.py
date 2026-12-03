@@ -1,0 +1,346 @@
+"""Máy chủ web chạy trên máy: phục vụ giao diện và nhận lệnh từ trình duyệt."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import traceback
+
+from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+
+from . import baoloi, doithu, editor
+
+ROOT = Path(__file__).resolve().parent.parent
+STATIC = Path(__file__).resolve().parent / "static"
+DIRS = {"nhac": ROOT / "nhac_trend", "logo": ROOT / "logo", "font": ROOT / "phong_chu",
+        "doithu": ROOT / "video_doi_thu"}
+EXTS = {"nhac": editor.AUDIO_EXT, "logo": editor.IMAGE_EXT, "font": {".ttf", ".otf"},
+        "doithu": editor.VIDEO_EXT}
+PRESET_DIR = ROOT / "mau_dung"
+ANALYSIS_DIR = DIRS["doithu"] / "_phan_tich"
+SETTINGS_FILE = ROOT / "cai_dat.json"
+WIN_FONT_DIR = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+WIN_FONTS = {  # các phông có sẵn trên Windows, gõ được tiếng Việt
+    "arialbd.ttf": "Arial đậm",
+    "arial.ttf": "Arial",
+    "segoeuib.ttf": "Segoe UI đậm",
+    "calibrib.ttf": "Calibri đậm",
+    "tahomabd.ttf": "Tahoma đậm",
+    "verdanab.ttf": "Verdana đậm",
+    "timesbd.ttf": "Times New Roman đậm",
+}
+
+
+def font_choices() -> list[dict]:
+    items = [{"id": f"win:{f}", "name": n} for f, n in WIN_FONTS.items()
+             if (WIN_FONT_DIR / f).is_file()]
+    items += [{"id": f"my:{n}", "name": f"{Path(n).stem} (của bạn)"} for n in _names("font")]
+    return items
+
+
+def font_path(font_id: str) -> str:
+    kind, _, name = (font_id or "").partition(":")
+    name = Path(name).name
+    if kind == "win" and name in WIN_FONTS:
+        return str(WIN_FONT_DIR / name)
+    if kind == "my" and name:
+        return str(DIRS["font"] / name)
+    return str(WIN_FONT_DIR / "arialbd.ttf")
+
+for d in (*DIRS.values(), ROOT / "video_goc", ROOT / "video_xuat", PRESET_DIR, ANALYSIS_DIR):
+    d.mkdir(exist_ok=True)
+
+app = FastAPI(title="Tool edit video")
+
+
+@app.exception_handler(Exception)
+async def on_crash(request: Request, exc: Exception):
+    """Lỗi bất ngờ: báo về Telegram chủ tool, và báo nhẹ nhàng cho người dùng."""
+    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    baoloi.report(f"Lỗi bất ngờ khi bấm: {request.method} {request.url.path}", tb[-2500:],
+                  load_settings().get("ten_may", ""), key=f"{request.url.path}:{exc!r}"[:200])
+    return JSONResponse(status_code=500, content={
+        "detail": f"Tool gặp lỗi bất ngờ ({exc}). Đã tự báo về cho chủ tool."})
+
+
+def load_settings() -> dict:
+    s = dict(editor.DEFAULTS)
+    s["thu_muc_vao"] = str(ROOT / "video_goc")
+    s["thu_muc_ra"] = str(ROOT / "video_xuat")
+    if SETTINGS_FILE.is_file():
+        try:
+            saved = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+            s.update({k: v for k, v in saved.items() if k in s})
+        except (json.JSONDecodeError, OSError):
+            pass
+    # Mang tool sang máy khác: thư mục cũ không còn thì quay về thư mục mặc định
+    if not s["thu_muc_vao"] or not Path(s["thu_muc_vao"]).is_dir():
+        s["thu_muc_vao"] = str(ROOT / "video_goc")
+    out = Path(s["thu_muc_ra"]) if s["thu_muc_ra"] else None
+    if not out or not Path(out.anchor or ".").exists():  # ổ đĩa không có trên máy này
+        s["thu_muc_ra"] = str(ROOT / "video_xuat")
+    return s
+
+
+def save_settings(new: dict) -> dict:
+    s = load_settings()
+    for k, v in new.items():
+        if k in s:
+            s[k] = v
+    SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    return s
+
+
+def _kind_dir(kind: str) -> Path:
+    if kind not in DIRS:
+        raise HTTPException(404, "Không có mục này")
+    return DIRS[kind]
+
+
+def _safe_file(kind: str, name: str) -> Path:
+    folder = _kind_dir(kind)
+    p = (folder / Path(name).name).resolve()
+    if p.parent != folder.resolve() or not p.is_file():
+        raise HTTPException(404, "Không thấy tệp")
+    return p
+
+
+def _names(kind: str) -> list[str]:
+    return [p.name for p in editor.list_files(DIRS[kind], EXTS[kind])]
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/api/state")
+def state():
+    try:
+        enc = editor.pick_encoder()
+    except RuntimeError as e:
+        enc = f"lỗi: {e}"
+    return {"settings": load_settings(), "nhac": _names("nhac"), "logo": _names("logo"),
+            "fonts": font_choices(), "doithu": _names("doithu"),
+            "presets": doithu.list_presets(PRESET_DIR), "encoder": enc,
+            "version": baoloi.version(), "hostname": baoloi.machine()}
+
+
+# ---------------------------------------------------------------- báo lỗi & kết nối
+
+def _conn_info() -> dict:
+    c = baoloi.load_conf()
+    return {"has_token": bool(c.get("telegram_token")), "has_chat": bool(c.get("telegram_chat_id")),
+            "github_repo": c.get("github_repo", ""), "version": baoloi.version()}
+
+
+@app.get("/api/connect")
+def connect_info():
+    return _conn_info()
+
+
+@app.post("/api/connect")
+def connect_save(payload: dict = Body(...)):
+    new = {}
+    token = str(payload.get("telegram_token") or "").strip()
+    if token:
+        new.update(telegram_token=token, telegram_chat_id="")
+    if "github_repo" in payload:
+        repo = str(payload["github_repo"] or "").strip().strip("/")
+        repo = repo.replace("https://github.com/", "").removesuffix(".git")
+        new["github_repo"] = repo
+    if new:
+        baoloi.save_conf(new)
+    return _conn_info()
+
+
+@app.post("/api/connect/test")
+def connect_test():
+    try:
+        if not baoloi.load_conf().get("telegram_chat_id"):
+            baoloi.find_chat_id()
+    except Exception as e:
+        raise HTTPException(400, f"Chưa kết nối được Telegram: {e}")
+    s = load_settings()
+    ok = baoloi.send(f"✅ Tool Edit Video đã kết nối!\nMáy: {baoloi.machine(s.get('ten_may'))}\n"
+                     f"Phiên bản: {baoloi.version()}\nTừ giờ máy này có lỗi sẽ tự báo về đây.")
+    if not ok:
+        raise HTTPException(400, "Gửi tin thử không được. Kiểm tra lại mã bot hoặc mạng.")
+    return _conn_info()
+
+
+@app.post("/api/report")
+def manual_report(payload: dict = Body(...)):
+    c = baoloi.load_conf()
+    if not c.get("telegram_token") or not c.get("telegram_chat_id"):
+        raise HTTPException(400, "Máy này chưa được nối với Telegram của chủ tool.")
+    s = load_settings()
+    note = str(payload.get("note") or "").strip() or "(không ghi chú)"
+    logs = "\n".join(editor.JOB.logs[-20:]) or "(chưa chạy lần nào)"
+    ok = baoloi.send(f"📩 NGƯỜI DÙNG BÁO LỖI\nMáy: {baoloi.machine(s.get('ten_may'))}\n"
+                     f"Phiên bản: {baoloi.version()}\n────────────\nGhi chú: {note}\n\n"
+                     f"Nhật ký gần nhất:\n{logs}\n\nCài đặt: {editor.settings_summary(s)}\n"
+                     f"Xuất bằng: {editor._encoder}\n────────────\n"
+                     f"👉 Chép toàn bộ tin này gửi cho Claude để sửa.")
+    if not ok:
+        raise HTTPException(400, "Gửi không được. Kiểm tra mạng rồi thử lại.")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- mục 6: đối thủ & mẫu
+
+@app.post("/api/analyze")
+def analyze(payload: dict = Body(...)):
+    video = _safe_file("doithu", payload.get("name", ""))
+    try:
+        return doithu.analyze(video, ANALYSIS_DIR)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/analysis/{name}")
+def get_analysis(name: str):
+    return doithu.load_analysis(ANALYSIS_DIR, Path(Path(name).name).stem) or {}
+
+
+@app.get("/analysis/{stem}/{file}")
+def analysis_file(stem: str, file: str):
+    p = (ANALYSIS_DIR / Path(stem).name / Path(file).name).resolve()
+    if not p.is_file() or ANALYSIS_DIR.resolve() not in p.parents:
+        raise HTTPException(404, "Không thấy tệp")
+    return FileResponse(p)
+
+
+@app.post("/api/presets/save")
+def preset_save(payload: dict = Body(...)):
+    try:
+        doithu.save_preset(PRESET_DIR, str(payload.get("name", "")), load_settings())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"presets": doithu.list_presets(PRESET_DIR)}
+
+
+@app.post("/api/presets/load")
+def preset_load(payload: dict = Body(...)):
+    try:
+        data = doithu.read_preset(PRESET_DIR, str(payload.get("name", "")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return save_settings(data)
+
+
+@app.post("/api/presets/delete")
+def preset_delete(payload: dict = Body(...)):
+    f = doithu._preset_file(PRESET_DIR, str(payload.get("name", "")))
+    if f.is_file():
+        trash = PRESET_DIR / "_da_xoa"
+        trash.mkdir(exist_ok=True)
+        os.replace(f, trash / f.name)
+    return {"presets": doithu.list_presets(PRESET_DIR)}
+
+
+@app.post("/api/settings")
+def set_settings(payload: dict = Body(...)):
+    return save_settings(payload)
+
+
+@app.post("/api/upload/{kind}")
+async def upload(kind: str, files: list[UploadFile] = File(...)):
+    folder = _kind_dir(kind)
+    saved, rejected = [], []
+    for f in files:
+        name = Path(f.filename or "").name
+        if not name or Path(name).suffix.lower() not in EXTS[kind]:
+            rejected.append(name)
+            continue
+        with open(folder / name, "wb") as out:
+            shutil.copyfileobj(f.file, out)
+        saved.append(name)
+    return {"saved": saved, "rejected": rejected, "files": _names(kind), "fonts": font_choices()}
+
+
+@app.delete("/api/file/{kind}/{name}")
+def remove(kind: str, name: str):
+    """Không xoá hẳn: chuyển vào thư mục _da_xoa để lấy lại được."""
+    p = _safe_file(kind, name)
+    trash = p.parent / "_da_xoa"
+    trash.mkdir(exist_ok=True)
+    os.replace(p, trash / p.name)
+    return {"files": _names(kind)}
+
+
+@app.get("/font-file")
+def get_font(id: str):
+    p = Path(font_path(id))
+    if not p.is_file():
+        raise HTTPException(404, "Không thấy phông")
+    return FileResponse(p)
+
+
+@app.get("/files/{kind}/{name}")
+def get_file(kind: str, name: str):
+    return FileResponse(_safe_file(kind, name))
+
+
+PICK_CODE = (
+    "import sys, tkinter as t, tkinter.filedialog as f\n"
+    "sys.stdout.reconfigure(encoding='utf-8')\n"
+    "r = t.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
+    "p = f.askdirectory(initialdir=sys.argv[1] or None, title='Chọn thư mục', parent=r)\n"
+    "print(p or '')\n"
+)
+
+
+@app.post("/api/pick-folder")
+def pick_folder(payload: dict = Body(default={})):
+    start = payload.get("start") or ""
+    if start and not Path(start).is_dir():
+        start = ""
+    res = subprocess.run([sys.executable, "-c", PICK_CODE, start], capture_output=True,
+                         text=True, encoding="utf-8", errors="replace", timeout=900)
+    path = res.stdout.strip()
+    return {"path": str(Path(path)) if path else ""}
+
+
+@app.post("/api/scan")
+def scan(payload: dict = Body(...)):
+    videos = editor.list_files(payload.get("folder"), editor.VIDEO_EXT, skip_output=True)
+    return {"count": len(videos), "names": [v.name for v in videos[:300]],
+            "exists": bool(payload.get("folder")) and Path(payload["folder"]).is_dir()}
+
+
+@app.post("/api/run")
+def run(payload: dict = Body(...)):
+    s = save_settings(payload.get("settings", {}))
+    s["_font_path"] = font_path(s.get("phong_chu", ""))
+    try:
+        editor.start_job(s, DIRS["nhac"], DIRS["logo"], bool(payload.get("thu")))
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/stop")
+def stop():
+    editor.stop_job()
+    return {"ok": True}
+
+
+@app.get("/api/progress")
+def progress():
+    return editor.JOB.snapshot()
+
+
+@app.post("/api/open")
+def open_folder(payload: dict = Body(...)):
+    key = payload.get("which")
+    path = DIRS.get(key) or Path(payload.get("path") or "")
+    if not str(path) or not Path(path).is_dir():
+        raise HTTPException(400, "Thư mục không tồn tại")
+    os.startfile(str(path))  # noqa: S606 — mở bằng File Explorer
+    return {"ok": True}

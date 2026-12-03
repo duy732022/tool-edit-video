@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool Edit Video</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1d2330; --muted: #6b7280; --line: #e3e6eb;
+    --accent: #e8473c; --accent2: #2563eb; --ok: #16a34a; --soft: #f7f8fa;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #14161b; --card: #1d2027; --text: #e8eaee; --muted: #9aa1ad; --line: #2c313b; --soft: #23272f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header { padding: 18px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header h1 { font-size: 20px; margin: 0; }
+  header .tag { font-size: 12px; color: var(--muted); margin-left: auto; }
+  main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 140px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .found, .hint, .item .name { overflow-wrap: anywhere; }
+  h2 { flex-wrap: wrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .card h2 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .card h2 .num { background: var(--accent); color: #fff; border-radius: 50%; width: 24px; height: 24px; display: inline-grid; place-items: center; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .full { grid-column: 1 / -1; }
+  label.field { display: block; margin: 10px 0 4px; font-size: 13px; color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  input[type=text], select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--text); font: inherit; }
+  input[type=number] { width: 80px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--text); font: inherit; }
+  input[type=range] { flex: 1; accent-color: var(--accent); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--soft); color: var(--text); border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.blue { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .switch { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 4px 0 8px; cursor: pointer; }
+  .switch input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .val { min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 16px; text-align: center; color: var(--muted); cursor: pointer; transition: .15s; }
+  .drop.over, .drop:hover { border-color: var(--accent); color: var(--accent); }
+  .list { margin-top: 10px; max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .item:last-child { border-bottom: 0; }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item button { padding: 3px 8px; font-size: 13px; }
+  .empty { padding: 14px; color: var(--muted); font-size: 13px; text-align: center; }
+  .found { margin-top: 8px; font-size: 13px; }
+  .found b { color: var(--ok); }
+  .logos { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-top: 10px; }
+  .logo { position: relative; border: 2px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; aspect-ratio: 1; display: grid; place-items: center;
+          background: repeating-conic-gradient(#8881 0 25%, transparent 0 50%) 0 0/12px 12px; }
+  .logo.sel { border-color: var(--accent); }
+  .logo img { max-width: 100%; max-height: 100%; }
+  .logo .x { position: absolute; top: 2px; right: 2px; padding: 0 6px; font-size: 12px; line-height: 18px; }
+  .posgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: 150px; }
+  .posgrid button { padding: 6px 0; font-size: 12px; }
+  .posgrid button.sel { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .logo-wrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+  .logo-ctrl { flex: 1; min-width: 220px; }
+  .frame { position: relative; background: linear-gradient(135deg, #3b4252, #1f2430); border-radius: 6px; overflow: hidden; flex: none; }
+  .frame span { position: absolute; inset: 0; display: grid; place-items: center; color: #fff6; font-size: 12px; }
+  .frame img { position: absolute; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px 16px; box-shadow: 0 -4px 20px #0001; }
+  .bar-in { max-width: 1180px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .prog { flex: 1; min-width: 220px; }
+  .track { height: 10px; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .track div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+  .track.small { height: 5px; margin-top: 4px; }
+  .track.small div { background: var(--accent2); }
+  .status { font-size: 13px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  pre.log { margin: 0; max-height: 260px; overflow: auto; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 12.5px/1.5 Consolas, monospace; white-space: pre-wrap; }
+  .toast { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); background: #1d2330; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px; display: none; z-index: 9; max-width: 90vw; }
+  .toast.err { background: #b91c1c; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 Tool Edit Video hàng loạt</h1>
+  <span class="tag" id="enc"></span>
+</header>
+<div style="background:var(--card);border-bottom:1px solid var(--line)">
+  <div class="row" style="max-width:1180px;margin:0 auto;padding:10px 16px;flex-wrap:wrap">
+    <b>⭐ Mẫu dựng:</b>
+    <select id="presetSel" style="width:auto;min-width:200px"></select>
+    <button onclick="presetLoad()">Dùng mẫu này</button>
+    <button onclick="presetSave()">💾 Lưu cài đặt hiện tại thành mẫu</button>
+    <button onclick="presetDel()">Xoá mẫu</button>
+    <span class="hint" style="margin:0">Lưu lại cách dựng ưng ý để lần sau bấm 1 cái là dùng.</span>
+  </div>
+</div>
+
+<main>
+  <!-- 1. Video gốc -->
+  <section class="card">
+    <h2><span class="num">1</span> Video gốc</h2>
+    <p class="hint">Chọn thư mục chứa các video bạn muốn edit. Tool lấy hết video trong thư mục đó.</p>
+    <div class="row">
+      <input type="text" data-k="thu_muc_vao" id="inDir" placeholder="Bấm 'Chọn thư mục'">
+      <button onclick="pick('thu_muc_vao')">📁 Chọn thư mục</button>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button onclick="openDir(S.thu_muc_vao)">Mở thư mục</button>
+      <button onclick="scan()">Quét lại</button>
+    </div>
+    <div class="found" id="found"></div>
+  </section>
+
+  <!-- 4. Khung hình & xuất -->
+  <section class="card">
+    <h2><span class="num">4</span> Khung hình &amp; nơi lưu</h2>
+    <p class="hint">Video xuất xong sẽ có thêm chữ <b>_edit</b> ở cuối tên.</p>
+    <label class="field">Khung hình video xuất</label>
+    <select data-k="khung_hinh">
+      <option value="goc">Giữ nguyên như video gốc</option>
+      <option value="9:16">Dọc 9:16 (TikTok, Shorts, Reels)</option>
+      <option value="16:9">Ngang 16:9 (YouTube)</option>
+      <option value="1:1">Vuông 1:1</option>
+      <option value="4:5">4:5 (Facebook, Instagram)</option>
+    </select>
+    <div id="fitBox">
+      <label class="field">Nếu video gốc không vừa khung thì</label>
+      <select data-k="cach_lap_khung">
+        <option value="lam_mo">Làm mờ nền phía sau (đẹp nhất)</option>
+        <option value="cat_day">Phóng to cho kín khung (bị cắt bớt mép)</option>
+        <option value="vien_den">Thêm viền đen</option>
+      </select>
+    </div>
+    <label class="field">Chất lượng</label>
+    <select data-k="chat_luong">
+      <option value="cao">Cao (tệp nặng hơn)</option>
+      <option value="vua">Vừa (tệp nhẹ hơn)</option>
+    </select>
+    <label class="field">Thư mục lưu video xuất</label>
+    <div class="row">
+      <input type="text" data-k="thu_muc_ra" placeholder="Bấm 'Chọn thư mục'">
+      <button onclick="pick('thu_muc_ra')">📁 Chọn</button>
+    </div>
+    <label class="switch" style="font-weight:400;margin-top:10px">
+      <input type="checkbox" data-k="bo_qua_da_lam"> Bỏ qua video đã làm rồi (chạy lại không bị làm trùng)
+    </label>
+  </section>
+
+  <!-- 2. Nhạc trend -->
+  <section class="card">
+    <h2><span class="num">2</span> Nhạc trend</h2>
+    <p class="hint">Kéo thả tệp nhạc (mp3, m4a, wav…) vào ô dưới. Nhạc tự cắt vừa độ dài từng video, video dài hơn bài nhạc thì nhạc tự lặp lại.</p>
+    <label class="switch"><input type="checkbox" data-k="dung_nhac"> Ghép nhạc vào video</label>
+    <div class="drop" data-kind="nhac">⬇ Kéo thả nhạc vào đây hoặc bấm để chọn</div>
+    <div class="list" id="musicList"></div>
+    <div class="row" style="margin-top:6px"><button onclick="openKind('nhac')">Mở thư mục nhạc</button></div>
+    <label class="field">Cách chọn nhạc cho từng video</label>
+    <select data-k="cach_chon_nhac">
+      <option value="ngau_nhien">Ngẫu nhiên (hết vòng mới lặp lại bài)</option>
+      <option value="lan_luot">Lần lượt theo danh sách</option>
+      <option value="mot_bai">Một bài cho tất cả (bài được tích đầu tiên)</option>
+    </select>
+    <label class="field">Âm lượng nhạc</label>
+    <div class="row"><input type="range" min="0" max="200" step="5" data-k="am_luong_nhac"><span class="val" data-show="am_luong_nhac" data-unit="%"></span></div>
+    <label class="field">Âm lượng tiếng gốc của video (0 = tắt hẳn tiếng gốc)</label>
+    <div class="row"><input type="range" min="0" max="200" step="5" data-k="am_luong_goc"><span class="val" data-show="am_luong_goc" data-unit="%"></span></div>
+    <div class="row" style="margin-top:10px;gap:16px;flex-wrap:wrap">
+      <span>Nhạc bắt đầu từ giây <input type="number" min="0" step="0.5" data-k="nhac_bat_dau"></span>
+      <span>Nhỏ dần ở cuối <input type="number" min="0" max="10" step="0.5" data-k="nho_dan_cuoi"> giây</span>
+    </div>
+  </section>
+
+  <!-- 3. Logo -->
+  <section class="card">
+    <h2><span class="num">3</span> Logo</h2>
+    <p class="hint">Nên dùng logo PNG nền trong suốt. Bấm vào logo để chọn.</p>
+    <label class="switch"><input type="checkbox" data-k="dung_logo"> Chèn logo vào video</label>
+    <div class="drop" data-kind="logo">⬇ Kéo thả logo vào đây hoặc bấm để chọn</div>
+    <div class="logos" id="logoList"></div>
+    <div class="logo-wrap" style="margin-top:12px">
+      <div class="logo-ctrl">
+        <label class="field">Vị trí</label>
+        <div class="posgrid" id="posGrid"></div>
+        <label class="field">Độ to (so với chiều ngang video)</label>
+        <div class="row"><input type="range" min="3" max="60" data-k="co_logo"><span class="val" data-show="co_logo" data-unit="%"></span></div>
+        <label class="field">Độ rõ (100 = rõ hẳn)</label>
+        <div class="row"><input type="range" min="10" max="100" step="5" data-k="do_mo_logo"><span class="val" data-show="do_mo_logo" data-unit="%"></span></div>
+        <label class="field">Cách mép</label>
+        <div class="row"><input type="range" min="0" max="15" step="0.5" data-k="le_logo"><span class="val" data-show="le_logo" data-unit="%"></span></div>
+      </div>
+      <div>
+        <label class="field">Xem trước</label>
+        <div class="frame" id="frame"><span id="frameLabel"></span><img id="frameLogo" alt=""></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Chữ -->
+  <section class="card full">
+    <h2><span class="num">5</span> Chữ trên video</h2>
+    <p class="hint">Gõ chữ muốn hiện trên video, xuống dòng bằng phím Enter. Gõ <b>{ten_file}</b> để tự điền tên từng video (tiện khi làm hàng loạt).</p>
+    <label class="switch"><input type="checkbox" data-k="dung_chu"> Thêm chữ vào video</label>
+    <div class="logo-wrap">
+      <div class="logo-ctrl">
+        <textarea data-k="noi_dung_chu" rows="3" placeholder="Ví dụ: Phần 1 – Đừng bỏ lỡ cái kết 😱" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--text);font:inherit;resize:vertical"></textarea>
+        <div class="row" style="margin-top:8px;gap:12px;flex-wrap:wrap">
+          <span style="flex:1;min-width:180px"><label class="field" style="margin-top:0">Phông chữ</label><select data-k="phong_chu" id="fontSel"></select></span>
+          <span><label class="field" style="margin-top:0">Màu chữ</label><input type="color" data-k="mau_chu" style="width:56px;height:36px;border:1px solid var(--line);border-radius:8px;background:none"></span>
+        </div>
+        <div class="drop" data-kind="font" style="margin-top:8px;padding:8px;font-size:13px">⬇ Thêm phông chữ của bạn (.ttf, .otf), có thể bỏ qua</div>
+        <label class="field">Vị trí chữ</label>
+        <div class="row" id="textPos"></div>
+        <label class="field">Cỡ chữ</label>
+        <div class="row"><input type="range" min="2" max="15" step="0.5" data-k="co_chu"><span class="val" data-show="co_chu" data-unit="%"></span></div>
+        <div class="row" style="gap:18px;margin-top:6px;flex-wrap:wrap">
+          <label class="switch" style="font-weight:400"><input type="checkbox" data-k="vien_chu"> Viền đen quanh chữ (dễ đọc)</label>
+          <label class="switch" style="font-weight:400"><input type="checkbox" data-k="nen_chu"> Nền mờ sau chữ</label>
+        </div>
+        <p class="hint" style="margin-top:6px">Biểu tượng cảm xúc (emoji) có thể không hiện được trong video.</p>
+      </div>
+      <div>
+        <label class="field">Xem trước (logo + chữ)</label>
+        <div class="frame" id="frame2"><span id="frameLabel2"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Học đối thủ -->
+  <section class="card full">
+    <h2><span class="num">6</span> Học dựng từ video đối thủ</h2>
+    <p class="hint">Thả video của đối thủ vào đây rồi bấm <b>Phân tích</b>. Tool đo khung hình, nhịp chuyển cảnh, độ to âm thanh và chụp các khung hình để bạn xem họ đặt chữ, logo ở đâu.
+      Muốn học kỹ hơn (kiểu chữ, màu, vị trí) thì nhắn Claude: <b>"phân tích video đối thủ"</b>. Claude sẽ xem các khung hình và tạo sẵn một <b>Mẫu dựng</b> giống họ.</p>
+    <div class="drop" data-kind="doithu">⬇ Kéo thả video đối thủ vào đây</div>
+    <div class="list" id="rivalList"></div>
+    <div id="rivalResult" style="margin-top:12px"></div>
+  </section>
+
+  <!-- Nhật ký -->
+  <section class="card full">
+    <h2>📋 Nhật ký chạy <button style="margin-left:auto;font-weight:400" onclick="sendReport()">🆘 Gửi báo lỗi cho chủ tool</button></h2>
+    <pre class="log" id="log">Chưa chạy lần nào.</pre>
+  </section>
+
+  <!-- 7. Kết nối chủ tool -->
+  <section class="card full">
+    <details id="connBox">
+      <summary style="cursor:pointer;font-weight:600;font-size:16px">⚙️ Báo lỗi &amp; cập nhật (chủ tool cài một lần)</summary>
+      <p class="hint" style="margin-top:8px">Khi máy này gặp lỗi, tool tự nhắn về Telegram của chủ tool. Mỗi lần mở, tool tự tải bản sửa mới nhất từ GitHub.</p>
+      <label class="field">Tên máy này (hiện trong tin báo lỗi để biết máy nào)</label>
+      <input type="text" data-k="ten_may" id="tenMay">
+      <div id="connStatus" class="found" style="margin:10px 0"></div>
+      <label class="field">Mã bot Telegram (lấy từ @BotFather), chỉ dán một lần</label>
+      <div class="row">
+        <input type="password" id="tgToken" placeholder="Dán mã bot vào đây" autocomplete="off">
+        <button onclick="saveToken()">Lưu</button>
+        <button class="blue" onclick="testConn()">Gửi tin thử</button>
+      </div>
+      <label class="field">Kho GitHub chứa tool (dạng tên-tài-khoản/tên-kho)</label>
+      <div class="row">
+        <input type="text" id="ghRepo" placeholder="vd: tenban/tool-edit-video">
+        <button onclick="saveRepo()">Lưu</button>
+      </div>
+    </details>
+  </section>
+</main>
+
+<div class="bar">
+  <div class="bar-in">
+    <button onclick="run(true)" id="btnTest">▶ Làm thử 1 video</button>
+    <button class="primary" onclick="run(false)" id="btnRun">▶▶ CHẠY TẤT CẢ</button>
+    <button onclick="stopRun()" id="btnStop" disabled>■ Dừng</button>
+    <div class="prog">
+      <div class="track"><div id="pAll"></div></div>
+      <div class="track small"><div id="pCur"></div></div>
+      <div class="status" id="status">Sẵn sàng.</div>
+    </div>
+    <button class="blue" onclick="openDir(lastOut || S.thu_muc_ra)">📂 Mở video đã xuất</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<input type="file" id="filePick" multiple hidden>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+let S = {}, FILES = { nhac: [], logo: [] }, lastOut = '', polling = null, saveTimer = null;
+const audio = new Audio(); let playing = '';
+
+async function api(url, opt = {}) {
+  const r = await fetch(url, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || 'Có lỗi xảy ra');
+  return j;
+}
+const post = (u, b) => api(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.style.display = 'block';
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', err ? 6000 : 2500);
+}
+
+// ---------- cài đặt: tự lưu mỗi khi đổi
+function fill() {
+  $$('[data-k]').forEach(el => {
+    const v = S[el.dataset.k];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? '';
+  });
+  render();
+}
+function readEl(el) {
+  if (el.type === 'checkbox') return el.checked;
+  if (el.type === 'range' || el.type === 'number') return Number(el.value) || 0;
+  return el.value;
+}
+function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(() => post('/api/settings', S).catch(e => toast(e.message, 1)), 400); }
+$$('[data-k]').forEach(el => el.addEventListener(el.type === 'text' ? 'change' : 'input', () => {
+  S[el.dataset.k] = readEl(el); render(); saveSoon();
+  if (el.dataset.k === 'thu_muc_vao') scan();
+}));
+
+function render() {
+  $$('[data-show]').forEach(el => el.textContent = S[el.dataset.show] + (el.dataset.unit || ''));
+  $('#fitBox').style.display = S.khung_hinh === 'goc' ? 'none' : '';
+  renderMusic(); renderLogos(); renderPos(); renderPreview(); renderText(); renderRivals();
+}
+
+// ---------- mẫu dựng
+let PRESETS = [];
+function renderPresets(sel) {
+  const s = $('#presetSel'); s.innerHTML = PRESETS.length ? '' : '<option value="">(chưa có mẫu nào)</option>';
+  PRESETS.forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; s.appendChild(o); });
+  if (sel) s.value = sel;
+}
+async function presetSave() {
+  const name = prompt('Đặt tên cho mẫu dựng này (ví dụ: TikTok nhạc sôi động):');
+  if (!name) return;
+  try { await post('/api/settings', S); PRESETS = (await post('/api/presets/save', { name })).presets; renderPresets(name); toast('Đã lưu mẫu "' + name + '"'); }
+  catch (e) { toast(e.message, 1); }
+}
+async function presetLoad() {
+  const name = $('#presetSel').value; if (!name) return;
+  try { S = await post('/api/presets/load', { name }); renderFonts(); fill(); scan(); toast('Đã dùng mẫu "' + name + '"'); }
+  catch (e) { toast(e.message, 1); }
+}
+async function presetDel() {
+  const name = $('#presetSel').value; if (!name || !confirm('Xoá mẫu "' + name + '"?')) return;
+  PRESETS = (await post('/api/presets/delete', { name })).presets; renderPresets();
+}
+
+// ---------- đối thủ
+function renderRivals() {
+  const box = $('#rivalList');
+  if (!FILES.doithu.length) { box.innerHTML = '<div class="empty">Chưa có video đối thủ nào.</div>'; return; }
+  box.innerHTML = '';
+  FILES.doithu.forEach(n => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = '<span class="name"></span><button class="blue">🔍 Phân tích</button><button>Xem kết quả cũ</button><button title="Xoá">✕</button>';
+    d.querySelector('.name').textContent = n;
+    const [, ab, vb, xb] = d.children;
+    ab.onclick = () => analyze(n, ab); vb.onclick = () => showOld(n); xb.onclick = () => del('doithu', n);
+    box.appendChild(d);
+  });
+}
+async function analyze(n, btn) {
+  btn.disabled = true; btn.textContent = '⏳ Đang phân tích...';
+  try { showRival(await post('/api/analyze', { name: n })); }
+  catch (e) { toast(e.message, 1); }
+  btn.disabled = false; btn.textContent = '🔍 Phân tích';
+}
+async function showOld(n) {
+  const r = await api('/api/analysis/' + encodeURIComponent(n));
+  if (!r.video) return toast('Video này chưa được phân tích. Bấm Phân tích nhé.', 1);
+  showRival(r);
+}
+function showRival(r) {
+  const stem = r.video.replace(/\.[^.]+$/, '');
+  const box = $('#rivalResult'); box.innerHTML = '';
+  const h = document.createElement('div');
+  h.innerHTML = '<b></b><ul style="margin:6px 0 10px;padding-left:20px"></ul>';
+  h.querySelector('b').textContent = 'Kết quả: ' + r.video;
+  r.nhan_xet.forEach(t => { const li = document.createElement('li'); li.textContent = t; h.querySelector('ul').appendChild(li); });
+  const ap = document.createElement('button'); ap.className = 'primary'; ap.textContent = `Áp dụng khung hình ${r.khung_hinh} giống đối thủ`;
+  ap.onclick = () => { S.khung_hinh = r.khung_hinh; fill(); saveSoon(); toast('Đã đổi khung hình thành ' + r.khung_hinh); };
+  h.appendChild(ap);
+  const g = document.createElement('div');
+  g.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px';
+  r.frames.forEach(f => {
+    const a = document.createElement('a'); a.href = `/analysis/${encodeURIComponent(stem)}/${f.file}`; a.target = '_blank';
+    a.innerHTML = `<img src="${a.href}" style="width:100%;border-radius:6px;border:1px solid var(--line)"><div class="hint" style="margin:0">giây ${f.time}</div>`;
+    g.appendChild(a);
+  });
+  box.append(h, g);
+}
+
+// ---------- chữ
+let FONTS = [], loadedFonts = {};
+function renderFonts() {
+  const sel = $('#fontSel'); sel.innerHTML = '';
+  FONTS.forEach(f => { const o = document.createElement('option'); o.value = f.id; o.textContent = f.name; sel.appendChild(o); });
+  if (!FONTS.some(f => f.id === S.phong_chu) && FONTS.length) { S.phong_chu = FONTS[0].id; saveSoon(); }
+  sel.value = S.phong_chu;
+}
+function fontFamily(id) {
+  if (!id) return 'sans-serif';
+  const fam = 'f_' + id.replace(/[^a-z0-9]/gi, '_');
+  if (!loadedFonts[fam]) {
+    loadedFonts[fam] = true;
+    new FontFace(fam, `url(/font-file?id=${encodeURIComponent(id)})`).load().then(ff => { document.fonts.add(ff); renderText(); }).catch(() => {});
+  }
+  return `"${fam}", sans-serif`;
+}
+function renderText() {
+  const tp = $('#textPos'); tp.innerHTML = '';
+  [['tren', '↑ Trên'], ['giua', '● Giữa'], ['duoi', '↓ Dưới']].forEach(([k, t]) => {
+    const b = document.createElement('button'); b.textContent = t;
+    if (S.vi_tri_chu === k) { b.style.background = 'var(--accent)'; b.style.color = '#fff'; b.style.borderColor = 'var(--accent)'; }
+    b.onclick = () => { S.vi_tri_chu = k; render(); saveSoon(); };
+    tp.appendChild(b);
+  });
+  // khung xem trước thứ 2: copy khung logo rồi thêm chữ
+  const f1 = $('#frame'), f2 = $('#frame2');
+  f2.style.width = f1.style.width; f2.style.height = f1.style.height;
+  f2.innerHTML = `<span>${$('#frameLabel').textContent}</span>`;
+  const lg = $('#frameLogo');
+  if (lg.style.display !== 'none' && lg.src) { const c = lg.cloneNode(); c.removeAttribute('id'); f2.appendChild(c); }
+  if (!S.dung_chu || !S.noi_dung_chu) return;
+  const W = parseFloat(f1.style.width), H = parseFloat(f1.style.height), fs = W * S.co_chu / 100;
+  const d = document.createElement('div');
+  d.textContent = S.noi_dung_chu.replaceAll('{ten_file}', 'ten_video');
+  Object.assign(d.style, {
+    position: 'absolute', left: '0', right: '0', textAlign: 'center', whiteSpace: 'pre', lineHeight: 1.25,
+    fontFamily: fontFamily(S.phong_chu), fontSize: fs + 'px', color: S.mau_chu,
+  });
+  if (S.vien_chu) d.style.webkitTextStroke = Math.max(.5, fs / 14) + 'px #000', d.style.paintOrder = 'stroke fill';
+  if (S.nen_chu) { d.style.left = d.style.right = ''; d.style.width = 'fit-content'; d.style.margin = '0 auto'; d.style.left = '0'; d.style.right = '0'; d.style.background = 'rgba(0,0,0,.55)'; d.style.padding = (fs / 3) + 'px'; }
+  if (S.vi_tri_chu === 'giua') { d.style.top = '50%'; d.style.transform = 'translateY(-50%)'; }
+  else if (S.vi_tri_chu === 'duoi') d.style.bottom = (H * 0.12) + 'px';
+  else d.style.top = (H * 0.08) + 'px';
+  f2.appendChild(d);
+}
+
+// ---------- nhạc
+function musicOn(n) { return !S.nhac_chon.length || S.nhac_chon.includes(n); }
+function toggleMusic(n) {
+  let sel = S.nhac_chon.length ? [...S.nhac_chon] : [...FILES.nhac];
+  sel = sel.includes(n) ? sel.filter(x => x !== n) : [...sel, n];
+  S.nhac_chon = sel.length === FILES.nhac.length && FILES.nhac.every(x => sel.includes(x)) ? [] : sel;
+  if (!sel.length) { S.nhac_chon = [FILES.nhac[0]].filter(Boolean); toast('Cần chọn ít nhất 1 bài'); }
+  render(); saveSoon();
+}
+function play(n) {
+  if (playing === n) { audio.pause(); playing = ''; render(); return; }
+  audio.src = '/files/nhac/' + encodeURIComponent(n); audio.play(); playing = n; render();
+}
+audio.onended = () => { playing = ''; render(); };
+function renderMusic() {
+  const box = $('#musicList');
+  S.nhac_chon = (S.nhac_chon || []).filter(n => FILES.nhac.includes(n));
+  if (!FILES.nhac.length) { box.innerHTML = '<div class="empty">Chưa có bài nhạc nào.</div>'; return; }
+  box.innerHTML = '';
+  FILES.nhac.forEach(n => {
+    const d = document.createElement('div'); d.className = 'item';
+    d.innerHTML = `<input type="checkbox" ${musicOn(n) ? 'checked' : ''} title="Dùng bài này">
+      <span class="name"></span><button>${playing === n ? '⏸' : '▶'} Nghe</button><button title="Xoá">✕</button>`;
+    d.querySelector('.name').textContent = n;
+    const [cb, , pb, xb] = d.children;
+    cb.onchange = () => toggleMusic(n); pb.onclick = () => play(n); xb.onclick = () => del('nhac', n);
+    box.appendChild(d);
+  });
+}
+
+// ---------- logo
+function renderLogos() {
+  const box = $('#logoList');
+  if (!FILES.logo.length) { box.innerHTML = '<div class="empty" style="grid-column:1/-1">Chưa có logo nào.</div>'; return; }
+  if (!FILES.logo.includes(S.logo)) { S.logo = FILES.logo[0]; saveSoon(); }
+  box.innerHTML = '';
+  FILES.logo.forEach(n => {
+    const d = document.createElement('div'); d.className = 'logo' + (S.logo === n ? ' sel' : ''); d.title = n;
+    d.innerHTML = `<img src="/files/logo/${encodeURIComponent(n)}"><button class="x" title="Xoá">✕</button>`;
+    d.onclick = () => { S.logo = n; render(); saveSoon(); };
+    d.querySelector('.x').onclick = e => { e.stopPropagation(); del('logo', n); };
+    box.appendChild(d);
+  });
+}
+const POS = [['tren_trai', '↖ Trên trái'], ['tren_giua', '↑ Trên'], ['tren_phai', '↗ Trên phải'],
+             ['', ''], ['giua', '● Giữa'], ['', ''],
+             ['duoi_trai', '↙ Dưới trái'], ['duoi_giua', '↓ Dưới'], ['duoi_phai', '↘ Dưới phải']];
+function renderPos() {
+  const g = $('#posGrid'); g.innerHTML = '';
+  POS.forEach(([k, t]) => {
+    const b = document.createElement('button'); b.textContent = t.split(' ')[0];
+    if (!k) { b.style.visibility = 'hidden'; } else { b.title = t; if (S.vi_tri_logo === k) b.className = 'sel'; b.onclick = () => { S.vi_tri_logo = k; render(); saveSoon(); }; }
+    g.appendChild(b);
+  });
+}
+function renderPreview() {
+  const ratios = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1], '4:5': [4, 5], goc: [9, 16] };
+  const [rw, rh] = ratios[S.khung_hinh] || [9, 16];
+  const H = 220, W = Math.round(H * rw / rh) > 300 ? 300 : Math.round(H * rw / rh);
+  const fh = Math.round(W * rh / rw);
+  const f = $('#frame'); f.style.width = W + 'px'; f.style.height = fh + 'px';
+  $('#frameLabel').textContent = S.khung_hinh === 'goc' ? 'ví dụ khung dọc' : S.khung_hinh;
+  const img = $('#frameLogo');
+  if (!S.dung_logo || !S.logo) { img.style.display = 'none'; return; }
+  img.style.display = ''; img.src = '/files/logo/' + encodeURIComponent(S.logo);
+  img.style.opacity = S.do_mo_logo / 100; img.style.width = (W * S.co_logo / 100) + 'px';
+  const m = W * S.le_logo / 100 + 'px', p = S.vi_tri_logo || 'tren_phai';
+  Object.assign(img.style, { left: '', right: '', top: '', bottom: '', transform: '' });
+  const tx = p.endsWith('giua') || p === 'giua', ty = p === 'giua';
+  if (p.startsWith('tren')) img.style.top = m; else if (p.startsWith('duoi')) img.style.bottom = m;
+  if (p.endsWith('trai')) img.style.left = m; else if (p.endsWith('phai')) img.style.right = m;
+  if (tx) img.style.left = '50%'; if (ty) img.style.top = '50%';
+  img.style.transform = `translate(${tx ? '-50%' : '0'}, ${ty ? '-50%' : '0'})`;
+}
+
+// ---------- tải tệp lên
+let pickKind = '';
+$$('.drop').forEach(z => {
+  z.onclick = () => { pickKind = z.dataset.kind; const fp = $('#filePick'); fp.accept = { nhac: 'audio/*', logo: 'image/*', font: '.ttf,.otf', doithu: 'video/*' }[pickKind]; fp.click(); };
+  z.ondragover = e => { e.preventDefault(); z.classList.add('over'); };
+  z.ondragleave = () => z.classList.remove('over');
+  z.ondrop = e => { e.preventDefault(); z.classList.remove('over'); upload(z.dataset.kind, e.dataTransfer.files); };
+});
+$('#filePick').onchange = e => { upload(pickKind, e.target.files); e.target.value = ''; };
+async function upload(kind, files) {
+  if (!files.length) return;
+  const fd = new FormData(); [...files].forEach(f => fd.append('files', f));
+  try {
+    toast('Đang tải lên...');
+    const r = await api('/api/upload/' + kind, { method: 'POST', body: fd });
+    if (kind === 'font') { FONTS = r.fonts; if (r.saved.length) S.phong_chu = 'my:' + r.saved[0]; renderFonts(); saveSoon(); }
+    else FILES[kind] = r.files;
+    if (kind === 'logo' && r.saved.length) { S.logo = r.saved[0]; S.dung_logo = true; fill(); saveSoon(); }
+    render();
+    toast(`Đã thêm ${r.saved.length} tệp` + (r.rejected.length ? `, bỏ qua ${r.rejected.length} tệp sai loại` : ''));
+  } catch (e) { toast(e.message, 1); }
+}
+async function del(kind, n) {
+  if (!confirm(`Bỏ "${n}" khỏi danh sách?\n(Tệp được chuyển vào thư mục _da_xoa, lấy lại được)`)) return;
+  try { FILES[kind] = (await api(`/api/file/${kind}/${encodeURIComponent(n)}`, { method: 'DELETE' })).files; render(); }
+  catch (e) { toast(e.message, 1); }
+}
+
+// ---------- thư mục
+async function pick(key) {
+  toast('Đang mở hộp chọn thư mục (có thể nằm sau trình duyệt)...');
+  try {
+    const r = await post('/api/pick-folder', { start: S[key] });
+    if (r.path) { S[key] = r.path; fill(); saveSoon(); if (key === 'thu_muc_vao') scan(); }
+  } catch (e) { toast(e.message, 1); }
+}
+async function scan() {
+  const el = $('#found');
+  if (!S.thu_muc_vao) { el.textContent = ''; return; }
+  try {
+    const r = await post('/api/scan', { folder: S.thu_muc_vao });
+    if (!r.exists) { el.innerHTML = '⚠ Thư mục này không tồn tại.'; return; }
+    el.innerHTML = r.count ? `Tìm thấy <b>${r.count} video</b>: ` : '⚠ Thư mục chưa có video nào. Hãy chép video vào đó rồi bấm Quét lại.';
+    if (r.count) { const s = document.createElement('span'); s.style.color = 'var(--muted)'; s.textContent = r.names.slice(0, 5).join(', ') + (r.count > 5 ? '…' : ''); el.appendChild(s); }
+  } catch (e) { el.textContent = e.message; }
+}
+async function openDir(path) { try { await post('/api/open', { path }); } catch (e) { toast(e.message, 1); } }
+async function openKind(which) { try { await post('/api/open', { which }); } catch (e) { toast(e.message, 1); } }
+
+// ---------- chạy
+async function run(test) {
+  try {
+    await post('/api/run', { settings: S, thu: test });
+    toast(test ? 'Đang làm thử 1 video...' : 'Bắt đầu chạy!');
+    startPolling();
+  } catch (e) { toast(e.message, 1); }
+}
+async function stopRun() { await post('/api/stop'); toast('Đang dừng...'); }
+function startPolling() { if (!polling) polling = setInterval(poll, 1000); poll(); }
+async function poll() {
+  let p; try { p = await api('/api/progress'); } catch { return; }
+  lastOut = p.output_dir || lastOut;
+  $('#btnRun').disabled = $('#btnTest').disabled = p.running; $('#btnStop').disabled = !p.running;
+  const all = p.total ? (p.done + (p.running ? p.current_pct / 100 : 0)) / p.total * 100 : 0;
+  $('#pAll').style.width = all + '%'; $('#pCur').style.width = (p.running ? p.current_pct : 0) + '%';
+  $('#status').textContent = p.running
+    ? `Đang làm ${Math.min(p.done + 1, p.total)}/${p.total}: ${p.current} (${p.current_pct.toFixed(0)}%)`
+    : (p.total ? `Đã xong ${p.done}/${p.total}` + (p.failed ? ` — ${p.failed} video lỗi, xem nhật ký` : '') : 'Sẵn sàng.');
+  if (p.logs.length) { const lg = $('#log'); const atEnd = lg.scrollTop + lg.clientHeight >= lg.scrollHeight - 20; lg.textContent = p.logs.join('\n'); if (atEnd) lg.scrollTop = lg.scrollHeight; }
+  if (!p.running && polling) { clearInterval(polling); polling = null; if (p.total) toast('Hoàn thành!'); }
+}
+
+// ---------- báo lỗi & kết nối
+function showConn(c) {
+  const ok = c.has_token && c.has_chat;
+  $('#connStatus').innerHTML = (ok ? '<b>✅ Đã nối Telegram</b>' : '⚠ Chưa nối Telegram')
+    + ' · ' + (c.github_repo ? `<b>✅ Tự cập nhật từ ${c.github_repo.replace(/[<>&]/g, '')}</b>` : '⚠ Chưa có kho GitHub')
+    + ` · Phiên bản ${c.version}`;
+  $('#ghRepo').value = c.github_repo || '';
+  if (!ok || !c.github_repo) $('#connBox').open = true;
+}
+async function saveToken() {
+  const t = $('#tgToken').value.trim(); if (!t) return toast('Bạn chưa dán mã bot', 1);
+  try { showConn(await post('/api/connect', { telegram_token: t })); $('#tgToken').value = ''; toast('Đã lưu mã bot. Giờ mở bot trên Telegram, bấm Start, rồi bấm "Gửi tin thử".'); }
+  catch (e) { toast(e.message, 1); }
+}
+async function saveRepo() {
+  try { showConn(await post('/api/connect', { github_repo: $('#ghRepo').value })); toast('Đã lưu kho GitHub'); }
+  catch (e) { toast(e.message, 1); }
+}
+async function testConn() {
+  toast('Đang gửi tin thử...');
+  try { showConn(await post('/api/connect/test')); toast('Đã gửi! Mở Telegram xem có tin nhắn chưa.'); }
+  catch (e) { toast(e.message, 1); }
+}
+async function sendReport() {
+  const note = prompt('Mô tả ngắn lỗi bạn gặp (ví dụ: bấm chạy xong video bị mất tiếng):');
+  if (note === null) return;
+  try { await post('/api/report', { note }); toast('Đã gửi báo lỗi cho chủ tool!'); }
+  catch (e) { toast(e.message, 1); }
+}
+
+// ---------- khởi động
+(async () => {
+  try {
+    const st = await api('/api/state');
+    S = st.settings; FILES = { nhac: st.nhac, logo: st.logo, doithu: st.doithu }; FONTS = st.fonts; renderFonts();
+    PRESETS = st.presets; renderPresets();
+    $('#tenMay').placeholder = st.hostname;
+    $('#enc').textContent += '  ·  bản ' + st.version;
+    showConn(await api('/api/connect'));
+    $('#enc').textContent = st.encoder === 'h264_nvenc' ? '⚡ Xuất bằng card NVIDIA' : (st.encoder === 'libx264' ? 'Xuất bằng CPU' : '⚠ ' + st.encoder);
+    fill(); scan();
+    const p = await api('/api/progress'); if (p.running) startPolling(); else if (p.logs.length) poll();
+  } catch (e) { toast('Không kết nối được tool: ' + e.message, 1); }
+})();
+</script>
+</body>
+</html>
