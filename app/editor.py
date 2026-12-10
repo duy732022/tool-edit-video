@@ -336,7 +336,94 @@ def run_ffmpeg(args: list[str], dur: float, job: Job):
             raise FFmpegError(short, detail)
 
 
+CLOUD_ATTRS = 0x1000 | 0x40000 | 0x400000  # OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
+
+
+def _attrs(p: Path) -> int:
+    try:
+        return getattr(os.stat(p), "st_file_attributes", 0)
+    except OSError:
+        return 0
+
+
+def _wait_for(src: Path, seconds: float) -> bool:
+    """Chờ tệp xuất hiện lại (ổ mạng / ứng dụng đồng bộ đôi khi giấu tệp vài giây)."""
+    end = time.time() + seconds
+    while time.time() < end:
+        if src.is_file():
+            return True
+        time.sleep(1)
+    return src.is_file()
+
+
+def _hydrate(src: Path):
+    """Tệp 'chỉ có trên mây' (OneDrive, Google Drive): đọc hết một lượt để máy tải về trước."""
+    if _attrs(src) & CLOUD_ATTRS:
+        with open(src, "rb") as f:
+            while f.read(8 * 1024 * 1024):
+                pass
+
+
+def diagnose(src: Path) -> str:
+    """Thông tin gửi kèm báo lỗi để biết vì sao không mở được tệp."""
+    lines = []
+    try:
+        st = os.stat(src)
+        a = getattr(st, "st_file_attributes", 0)
+        flags = [n for bit, n in ((0x1000, "OFFLINE"), (0x40000, "RECALL_ON_OPEN"),
+                                  (0x400000, "RECALL_ON_DATA_ACCESS (tệp trên mây)")) if a & bit]
+        lines.append(f"Tệp lúc kiểm tra: CÒN, {st.st_size} byte, thuộc tính: {', '.join(flags) or 'bình thường'}")
+    except FileNotFoundError:
+        lines.append("Tệp lúc kiểm tra: KHÔNG CÒN (đã bị chuyển / đổi tên / xoá)")
+    except OSError as e:
+        lines.append(f"Tệp lúc kiểm tra: lỗi ({e})")
+    folder = src.parent
+    if folder.is_dir():
+        vids = list_files(folder, VIDEO_EXT, skip_output=True)
+        lines.append(f"Thư mục gốc hiện còn {len(vids)} video")
+        alike = [p.name for p in vids if p.stem[:22] == src.stem[:22] and p.name != src.name]
+        if alike:
+            lines.append("Có tệp tên gần giống: " + ", ".join(alike[:3]))
+    else:
+        lines.append("Thư mục gốc: KHÔNG CÒN")
+    low = str(src).lower()
+    for k in ("onedrive", "google drive", "my drive", "dropbox", "icloud"):
+        if k in low:
+            lines.append(f"Thư mục nằm trong ổ đồng bộ: {k}")
+    try:
+        lines.append(f"ffmpeg: {find_bin('ffmpeg')} | ffprobe: {find_bin('ffprobe')}")
+    except RuntimeError as e:
+        lines.append(str(e))
+    return "\n".join(lines)
+
+
+def _missing_error(src: Path) -> FFmpegError:
+    return FFmpegError(f"Không thấy tệp {src.name} nữa: có thể đã bị chuyển, đổi tên hoặc xoá "
+                       f"trong lúc tool đang chạy", "KIỂM TRA THÊM:\n" + diagnose(src))
+
+
+def _run_with_retry(src: Path, args: list[str], dur: float, job: Job):
+    """Nếu FFmpeg không mở được tệp gốc: chờ rồi thử lại 1 lần, vẫn hỏng thì báo rõ lý do."""
+    for attempt in (1, 2):
+        try:
+            return run_ffmpeg(args, dur, job)
+        except FFmpegError as e:
+            if "Error opening input" not in e.detail:
+                raise
+            if attempt == 1 and _wait_for(src, 10):
+                job.log("   Tạm thời không mở được tệp gốc, đang thử lại...")
+                _hydrate(src)
+                continue
+            if not src.is_file():
+                raise _missing_error(src) from e
+            e.detail += "\n\nKIỂM TRA THÊM:\n" + diagnose(src)
+            raise
+
+
 def process_one(src: Path, out: Path, music: Path | None, logo: Path | None, s: dict, job: Job):
+    if not _wait_for(src, 6):
+        raise _missing_error(src)
+    _hydrate(src)
     info = probe(src)
     tmp = out.with_name(out.stem + ".dang_lam.mp4")
     encoder = pick_encoder()
@@ -350,14 +437,14 @@ def process_one(src: Path, out: Path, music: Path | None, logo: Path | None, s: 
         text_file = Path(name)
     try:
         try:
-            run_ffmpeg(build_command(src, tmp, info, music, logo, s, encoder, text_file),
-                       info["duration"], job)
-        except RuntimeError:
-            if encoder == "libx264":
+            _run_with_retry(src, build_command(src, tmp, info, music, logo, s, encoder, text_file),
+                            info["duration"], job)
+        except RuntimeError as e:
+            if encoder == "libx264" or not src.is_file():
                 raise
-            job.log("   Card đồ hoạ báo lỗi, thử lại bằng CPU...")
-            run_ffmpeg(build_command(src, tmp, info, music, logo, s, "libx264", text_file),
-                       info["duration"], job)
+            job.log(f"   Card đồ hoạ báo lỗi ({e}), thử lại bằng CPU...")
+            _run_with_retry(src, build_command(src, tmp, info, music, logo, s, "libx264", text_file),
+                            info["duration"], job)
         os.replace(tmp, out)
     finally:
         tmp.unlink(missing_ok=True)
