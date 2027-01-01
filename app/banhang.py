@@ -108,14 +108,14 @@ AI_PROMPT = """Bạn là người dựng video bán hàng ngắn (TikTok, Reels)
 Mỗi video có một ảnh lưới khung hình, mỗi ô ghi giây ở góc trên trái (giờ:phút:giây), các ô cách nhau {steps}.
 {info}
 
-Hãy ghép thành MỘT video bán hàng dài tối đa {max_len} giây, sao cho người xem thấy ngay sản phẩm hữu dụng:
+Hãy ghép thành MỘT video bán hàng dài từ {min_len} đến {max_len} giây, sao cho người xem thấy ngay sản phẩm hữu dụng:
 1. MỞ ĐẦU: {mo_dau_rule} Video này giữ gần như nguyên vẹn từ giây 0 (có cảnh vấn đề → sản phẩm → công năng). Chỉ bỏ cảnh kết thừa ở cuối nếu có.
 2. CÁC VIDEO SAU: mỗi video chỉ lấy PHẦN CÔNG NĂNG, tức cảnh sản phẩm ĐANG ĐƯỢC DÙNG và cho thấy tác dụng (bấm nút, rót, hâm nóng, làm lạnh, lắp, lau, số nhiệt độ hiện lên…).
    BỎ: cảnh vấn đề/tình huống mở đầu, mở hộp, cầm sản phẩm đứng yên, người ngồi nhìn, cảnh kết.
    DÙNG HẾT các video: mỗi video thường cho thấy một cách dùng khác (đồ uống khác, nơi dùng khác, người dùng khác), càng nhiều cách dùng người mua càng thấy hữu dụng.
    Chỉ bỏ một video khi nó lặp lại y hệt cảnh đã có, hoặc hoàn toàn không có cảnh sản phẩm đang được dùng.
 3. ĐOẠN CUỐI CÙNG của cả video: nên là video có câu/cảnh kêu gọi mua hàng ở cuối, và giữ phần kêu gọi đó.
-4. Mỗi đoạn dài ít nhất 2 giây, cắt ở chỗ chuyển cảnh. Tổng quá dài thì rút ngắn từng đoạn công năng chứ đừng bỏ video.
+4. Mỗi đoạn dài ít nhất 2 giây, cắt ở chỗ chuyển cảnh. Tổng quá dài thì rút ngắn từng đoạn công năng chứ đừng bỏ video. Tổng chưa đủ {min_len} giây thì lấy dài hơn ở mỗi video (cả cảnh trước và sau phần công năng).
 
 5. Thêm hai thứ để làm MỚI đoạn mở đầu (tránh giống hệt video gốc):
    - "hook": một câu mở đầu thật ngắn gây tò mò (tối đa 7 từ), VIẾT CÙNG NGÔN NGỮ với chữ đang hiện trên video (video chữ tiếng Anh thì viết tiếng Anh). Không bịa công dụng không có trong video.
@@ -259,6 +259,25 @@ def clean_plan(raw: list, infos: list[dict], max_len: float) -> list[dict]:
     return plan
 
 
+def lengthen(plan: list[dict], infos: list[dict], min_len: float) -> list[dict]:
+    """Tổng còn ngắn hơn mức tối thiểu: nới dần các đoạn ra tới hết video gốc (đuôi trước, rồi đầu)."""
+    total = sum(p["end"] - p["start"] for p in plan)
+    for side in ("end", "start"):
+        for p in plan[1:] + plan[:1]:
+            if total >= min_len:
+                return plan
+            d = infos[p["video"]]["duration"]
+            need = min_len - total
+            if side == "end":
+                add = min(need, d - p["end"])
+                p["end"] = round(p["end"] + add, 2)
+            else:
+                add = min(need, p["start"])
+                p["start"] = round(p["start"] - add, 2)
+            total += add
+    return plan
+
+
 # ---------------------------------------------------------------- dựng
 
 SPEED = 1.05   # đoạn mở đầu chạy nhanh hơn một chút
@@ -364,7 +383,8 @@ def render(plan: list[dict], infos: list[dict], s: dict, dest: Path, hook_file: 
 def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out_root: Path) -> dict:
     work = work_root / highlight.short_name(name)
     work.mkdir(parents=True, exist_ok=True)
-    max_len = float(s.get("bh_do_dai", 35))
+    max_len = float(s.get("bh_do_dai", 60))
+    min_len = min(max_len, float(s.get("bh_do_dai_min", 30) or 0))
     infos = []
     for i, v in enumerate(videos):
         _check_stop()
@@ -383,7 +403,7 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
 
     first_by_name = s.get("bh_mo_dau", "tu_dong") == "dau_tien"
     opener = 0
-    key = f"ke_hoach2_{'dau' if first_by_name else 'ai'}_{max_len:.0f}.json"
+    key = f"ke_hoach2_{'dau' if first_by_name else 'ai'}_{min_len:.0f}-{max_len:.0f}.json"
     plan_file = work / key
     plan, hook, moments = None, "", []
     if plan_file.is_file():
@@ -399,12 +419,13 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
             + (", ".join(f"{c:.1f}" for c in x["cuts"]) or "không có") for i, x in enumerate(infos))
         rule = ("dùng Video 0 làm mở đầu." if first_by_name else
                 "chọn video có đủ tình huống nhất (có cảnh vấn đề rồi mới tới sản phẩm giải quyết) làm mở đầu.")
-        prompt = AI_PROMPT.format(n=len(infos), info=info_txt, max_len=max_len, mo_dau_rule=rule,
+        prompt = AI_PROMPT.format(n=len(infos), info=info_txt, max_len=max_len, min_len=min_len, mo_dau_rule=rule,
                                   steps=", ".join(f"video {i}: {x['step']:g} giây" for i, x in enumerate(infos)))
         try:
             obj = ask_ai(prompt, [x["sheet"] for x in infos])
             opener = 0 if first_by_name else int(obj.get("mo_dau", 0) or 0)
             plan = clean_plan(obj["doan"], infos, max_len)
+            plan = lengthen(plan, infos, min_len)
             if not plan:
                 raise RuntimeError("AI không chọn được đoạn hợp lệ")
             how = "ai"
@@ -417,7 +438,7 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
             JOB.log(f"   ⚠ Không dùng được AI ({e}) → ghép theo cách đoán")
             baoloi.report("Ghép video bán hàng: AI không chạy, đã ghép theo cách đoán",
                           f"Sản phẩm: {name}\nLý do: {e}", s.get("ten_may", ""), key=f"bh_ai_{e}"[:80])
-            plan, how = clean_plan(plan_fallback(infos, opener, max_len), infos, max_len), "doan"
+            plan, how = lengthen(clean_plan(plan_fallback(infos, opener, max_len), infos, max_len), infos, min_len), "doan"
         if how == "ai":  # chỉ lưu kết quả AI, lần sau có AI thì chọn lại
             _write_json(plan_file, {"files": [v.name for v in videos], "mo_dau": opener, "cach": how, "doan": plan,
                                     "hook": hook, "hook_canh": moments})
@@ -481,6 +502,8 @@ def start(s: dict, work_root: Path):
         if JOB.running:
             raise RuntimeError("Đang ghép rồi. Chờ xong hoặc bấm Dừng.")
         items = products(s.get("bh_thu_muc_vao"))
+        if s.get("_chi_nhom"):  # mục 9 gọi sang: chỉ ghép các nhóm vừa tải
+            items = [it for it in items if it[0] in s["_chi_nhom"]]
         if not items:
             raise RuntimeError("Không thấy video nào trong thư mục đã chọn.")
         out_root = Path(s["bh_thu_muc_ra"])

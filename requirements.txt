@@ -5,3 +5,4 @@ numpy
 faster-whisper
 opencv-python-headless<5
 anthropic
+yt-dlp

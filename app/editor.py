@@ -82,12 +82,18 @@ DEFAULTS = {
     # mục 8: ghép video bán hàng
     "bh_thu_muc_vao": "",
     "bh_thu_muc_ra": "",
-    "bh_do_dai": 35,
+    "bh_do_dai": 60,
+    "bh_do_dai_min": 30,
     "bh_mo_dau": "tu_dong",          # tu_dong (AI chọn) | dau_tien (video đầu theo tên tệp)
     "bh_khung_hinh": "9:16",
     "bh_lap_khung": "cat_day",
     "bh_lam_moi": True,              # màn mở nhanh + làm khác đoạn mở đầu để tránh trùng bản gốc
     "bh_chu_mo_dau": "",             # chữ mở màn tự gõ; để trống thì AI viết
+    # mục 9: tải video Facebook
+    "tai_link": "",
+    "tai_ten_kenh": "",
+    "tai_moi_nhom": 4,
+    "tai_ghep_luon": True,
 }
 
 

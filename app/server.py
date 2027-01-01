@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from fastapi.staticfiles import StaticFiles
 
-from . import banhang, baoloi, doithu, editor, highlight
+from . import banhang, baoloi, taifb, doithu, editor, highlight
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -192,7 +192,8 @@ def tong_quan():
     ]
     jobs = []
     for ten, job, trang in (("Dựng video hàng loạt", editor.JOB, "video"), ("Cắt cảnh hay", highlight.JOB, "cat"),
-                            ("Ghép video bán hàng", banhang.JOB, "banhang")):
+                            ("Ghép video bán hàng", banhang.JOB, "banhang"),
+                            ("Tải video Facebook", taifb.JOB, "tai")):
         snap = job.snapshot()
         jobs.append({"ten": ten, "trang": trang, **{k: snap.get(k) for k in ("running", "done", "total", "failed", "current")}})
     recent = []
@@ -321,6 +322,29 @@ def bh_video(stem: str):
     if not p.is_file():
         raise HTTPException(404, "Không thấy video")
     return FileResponse(p, media_type="video/mp4")
+
+
+# ---------------------------------------------------------------- mục 9: tải video Facebook
+
+@app.post("/api/tai/run")
+def tai_run(payload: dict = Body(...)):
+    s = save_settings(payload.get("settings", {}))
+    try:
+        taifb.start(s, BH_WORK)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/tai/stop")
+def tai_stop():
+    taifb.stop()
+    return {"ok": True}
+
+
+@app.get("/api/tai/progress")
+def tai_progress():
+    return taifb.JOB.snapshot()
 
 
 # ---------------------------------------------------------------- báo lỗi & kết nối
