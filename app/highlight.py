@@ -367,8 +367,25 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
             + ", ".join(f"{i}: +{energy[i] - med:.0f}dB" for i in sorted(loud)))
     JOB.current, JOB.current_pct = "AI đang đọc lời thoại và chọn cảnh", 50.0
     prompt = AI_PROMPT.format(total=total, n=n, lo=lo, hi=hi)
-    text = (_ask_claude_cli(_claude_bin(), prompt, data) if src == "claude"
-            else _ask_api(prompt, data)).strip()
+    text, errors = "", []
+    if _claude_bin():  # Claude cài trên máy: miễn phí, thử trước
+        try:
+            text = _ask_claude_cli(_claude_bin(), prompt, data).strip()
+            if not re.search(r"\[.*\]", text, re.S):
+                raise RuntimeError("Claude trên máy trả lời không đúng dạng "
+                                   "(có thể chưa đăng nhập): " + text[-200:])
+        except Exception as e:
+            errors.append(str(e))
+            text = ""
+    if not text and ai_key():  # Claude trên máy không có hoặc lỗi: dùng khoá API
+        if errors:
+            JOB.log("   Claude trên máy không chạy được → dùng khoá API")
+        try:
+            text = _ask_api(prompt, data).strip()
+        except Exception as e:
+            errors.append(str(e))
+    if not text:
+        raise RuntimeError(" | ".join(errors) or "Không có AI")
     m = re.search(r"\[.*\]", text, re.S)
     if not m:
         raise RuntimeError("AI không trả lời đúng dạng: " + text[-300:])

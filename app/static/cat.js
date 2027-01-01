@@ -98,14 +98,16 @@ async function cutAiCheck() {
   try {
     const c = await api('/api/cut/check');
     const note = $('#cutAiNote');
-    note.style.color = c.nguon ? '' : '#c0392b';
-    note.textContent = c.nguon === 'claude'
-      ? '✅ Chế độ Thông minh dùng Claude cài trên máy này.'
-      : c.nguon === 'api'
-        ? '✅ Chế độ Thông minh dùng khoá API đã lưu (tính tiền theo lượt dùng).'
-        : '⚠ Máy này chưa có AI: chế độ Thông minh sẽ tự chuyển sang cách Nhanh, đoạn cắt KHÔNG có tiêu đề. Dán khoá API bên dưới để bật AI.';
-    $('#cutKeyRow').style.display = c.nguon === 'claude' ? 'none' : '';
-    $('#cutKeyDel').style.display = c.nguon === 'api' ? '' : 'none';
+    const parts = [];
+    if (c.claude) parts.push('Máy này có cài Claude (cần đăng nhập mới dùng được).');
+    if (c.co_khoa) parts.push('✅ Đã lưu khoá API: nếu Claude trên máy không chạy, tool tự dùng khoá này.');
+    if (!c.claude && !c.co_khoa) parts.push('⚠ Máy này chưa có AI: chế độ Thông minh sẽ tự chuyển sang cách Nhanh, đoạn cắt KHÔNG có tiêu đề. Dán khoá API bên dưới để bật AI.');
+    if (c.claude && !c.co_khoa) parts.push('Nên dán khoá API bên dưới để dự phòng khi Claude chưa đăng nhập.');
+    note.textContent = parts.join(' ');
+    note.style.color = c.co_khoa ? '' : '#c0392b';
+    $('#cutKeyRow').style.display = '';
+    $('#cutKeyDel').style.display = c.co_khoa ? '' : 'none';
+    $('#cutKey').placeholder = c.co_khoa ? 'Đã lưu khoá. Dán khoá mới vào đây nếu muốn đổi' : 'Dán khoá API (sk-ant-...) vào đây';
   } catch {}
 }
 

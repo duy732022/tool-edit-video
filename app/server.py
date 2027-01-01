@@ -184,7 +184,8 @@ def cut_results():
 
 @app.get("/api/cut/check")
 def cut_check():
-    return {"claude": bool(highlight._claude_bin()), "nguon": highlight.ai_source()}
+    return {"claude": bool(highlight._claude_bin()), "nguon": highlight.ai_source(),
+            "co_khoa": bool(highlight.ai_key())}
 
 
 @app.get("/cut-thumb/{stem}/{file}")
