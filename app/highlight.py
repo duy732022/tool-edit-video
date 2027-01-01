@@ -16,7 +16,7 @@ import traceback
 import wave
 from pathlib import Path
 
-from . import baoloi, editor
+from . import baoloi, editor, khung
 
 JOB = editor.Job()
 _whisper = None
@@ -263,7 +263,11 @@ def _mmss(t: float) -> str:
 AI_PROMPT = """Bạn là biên tập viên chuyên cắt cảnh hay từ phim drama thành video ngắn đăng TikTok, Reels, Shorts.
 Dữ liệu được gửi kèm gồm lời thoại của một video dài {total:.0f} giây (mỗi dòng có mốc [bắt đầu-kết thúc] tính bằng GIÂY) và danh sách các giây có âm thanh to bất thường.
 Hãy chọn tối đa {n} đoạn HAY NHẤT, mỗi đoạn dài từ {lo:.0f} đến {hi:.0f} giây. Ưu tiên: cãi vã, tát hoặc đánh nhau, lật mặt, bí mật bị lộ, khóc lóc, tỏ tình, trả thù, câu thoại gây sốc, cliffhanger.
-Mỗi đoạn phải xem riêng vẫn hiểu, bắt đầu ở đầu một câu thoại, kết thúc ngay sau câu chốt hoặc khoảnh khắc đỉnh điểm. Các đoạn không được trùng nhau.
+Cấu trúc mỗi đoạn phải giống các video drama ngắn đang viral:
+- MỞ ĐẦU BẰNG MÓC CÂU: câu thoại đầu tiên (trong 2 giây đầu) đã là câu gây sốc, xúc phạm, tố cáo hoặc xung đột. Không mở bằng đoạn dẫn chuyện, chào hỏi hay cảnh yên bình.
+- Xung đột leo thang liên tục, có người bị bắt nạt hoặc oan ức và người xem muốn bênh vực.
+- KẾT LƠ LỬNG: dừng ngay ở khoảnh khắc căng nhất hoặc ngay trước khi sự thật được hé lộ (ví dụ "Để tôi giải thích…", một ánh mắt sững sờ). KHÔNG cắt vào phần giải quyết, để người xem tò mò muốn xem tiếp.
+- Mỗi đoạn xem riêng vẫn hiểu, bắt đầu ở đầu một câu thoại, không cắt ngang giữa câu. Các đoạn không được trùng nhau.
 CHỈ trả về một mảng JSON, không viết gì thêm, dạng:
 [{{"start": 123.4, "end": 170.2, "tieu_de": "tiêu đề ngắn, hấp dẫn, tiếng Việt", "ly_do": "vì sao cảnh này hay", "diem": 9}}]"""
 
@@ -319,23 +323,31 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
 
 # ---------------------------------------------------------------- bước 6: cắt
 
-def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path) -> list[dict]:
+def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path, s: dict,
+             cuts: list[float], info: dict) -> list[dict]:
     out_dir.mkdir(parents=True, exist_ok=True)
     clips = sorted(clips, key=lambda c: c["start"])
+    tg = khung.tag(s)  # tên tệp đổi theo khung hình, đổi khung thì cắt lại bản mới
     results = []
     for k, c in enumerate(clips, 1):
         _check_stop()
         dur = c["end"] - c["start"]
         st = int(c["start"])
-        name = f"{src.stem}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s.mp4"
+        name = f"{src.stem}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4"
         dest = out_dir / name
         JOB.current, JOB.current_pct = f"Cắt đoạn {k}/{len(clips)}", 0.0
         if not dest.is_file():
+            if s.get("cat_lap_khung") == "bam_mat" and tg:
+                JOB.current = f"Tìm mặt nhân vật, đoạn {k}/{len(clips)}"
+            vf = khung.build_filter(s, info, src, c["start"], c["end"], cuts,
+                                    work / f"mat_{st}_{int(c['end'])}.json")
+            video_args = (["-filter_complex", vf, "-map", "[v]"] if vf else ["-map", "0:v:0"])
+            JOB.current = f"Cắt đoạn {k}/{len(clips)}"
             tmp = dest.with_name(dest.stem + ".dang_lam.mp4")
             try:
                 _popen_wait([editor.find_bin("ffmpeg"), "-hide_banner", "-y",
                              "-ss", f"{c['start']:.2f}", "-i", str(src), "-t", f"{dur:.2f}",
-                             "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264",
+                             *video_args, "-map", "0:a:0?", "-c:v", "libx264",
                              "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                              "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                              "-progress", "pipe:1", "-nostats", "-f", "mp4", str(tmp)],
@@ -343,11 +355,12 @@ def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path) -> list[di
                 os.replace(tmp, dest)
             finally:
                 tmp.unlink(missing_ok=True)
-        thumb = work / f"anh_{k:02d}.jpg"
-        if not thumb.is_file():
+        thumb = work / f"anh_{k:02d}{tg}.jpg"
+        if not thumb.is_file():  # ảnh lấy từ chính đoạn đã cắt nên thấy đúng khung hình
             editor._run([editor.find_bin("ffmpeg"), "-hide_banner", "-v", "error", "-y",
-                         "-ss", f"{c['start'] + dur / 2:.2f}", "-i", str(src), "-frames:v", "1",
-                         "-vf", "scale=360:-2", "-q:v", "4", str(thumb)])
+                         "-ss", f"{dur / 2:.2f}", "-i", str(dest), "-frames:v", "1",
+                         "-vf", "scale='if(gt(iw,ih),480,-2)':'if(gt(iw,ih),-2,480)'",
+                         "-q:v", "4", str(thumb)])
         JOB.log(f"   ✂ Đoạn {k}: {_mmss(c['start'])} → {_mmss(c['end'])} ({dur:.0f}s) {c['tieu_de']}")
         results.append(dict(c, file=name, anh=thumb.name, thoi_luong=round(dur, 1)))
     return results
@@ -390,7 +403,7 @@ def process_video(src: Path, s: dict, work_root: Path, out_root: Path):
             clips = pick_fast(energy, cuts, segs, total, lo, hi, n)
         _write_json(picked_file, clips)
 
-    results = step_cut(src, clips, out_root / src.stem, work)
+    results = step_cut(src, clips, out_root / src.stem, work, s, cuts, info)
     _write_json(work / "ket_qua.json", {"video": src.name, "thu_muc_ra": str(out_root / src.stem),
                                        "che_do": mode, "doan": results})
     if s.get("cat_xoa_am_thanh", True):

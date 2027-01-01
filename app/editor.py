@@ -77,6 +77,8 @@ DEFAULTS = {
     "cat_che_do": "ai",              # ai | nhanh
     "cat_ngon_ngu": "auto",
     "cat_xoa_am_thanh": True,
+    "cat_khung_hinh": "9:16",        # giống video mẫu: dọc, kín màn hình
+    "cat_lap_khung": "bam_mat",      # bam_mat | cat_day | lam_mo | vien_den
 }
 
 

@@ -256,6 +256,22 @@
           <span>Mỗi đoạn dài từ <input type="number" min="5" max="600" data-k="cat_min"> đến <input type="number" min="5" max="600" data-k="cat_max"> giây</span>
           <span>Tối đa <input type="number" min="1" max="50" data-k="cat_so_doan"> đoạn mỗi video</span>
         </div>
+        <label class="field">Khung hình đoạn cắt</label>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <select data-k="cat_khung_hinh" style="flex:1;min-width:150px">
+            <option value="9:16">Dọc 9:16 (TikTok, Shorts, Reels)</option>
+            <option value="16:9">Ngang 16:9 (YouTube, Facebook)</option>
+            <option value="1:1">Vuông 1:1</option>
+            <option value="4:5">4:5 (Facebook, Instagram)</option>
+            <option value="goc">Giữ nguyên như phim gốc</option>
+          </select>
+          <select data-k="cat_lap_khung" id="cutFit" style="flex:1.4;min-width:190px">
+            <option value="bam_mat">Kín màn hình, tự bám theo mặt nhân vật (giống video mẫu)</option>
+            <option value="cat_day">Kín màn hình, lấy phần giữa</option>
+            <option value="lam_mo">Giữ đủ hình, nền mờ phía sau</option>
+            <option value="vien_den">Giữ đủ hình, viền đen</option>
+          </select>
+        </div>
         <label class="field">Ngôn ngữ của phim</label>
         <select data-k="cat_ngon_ngu">
           <option value="auto">Tự nhận ra</option><option value="vi">Tiếng Việt</option><option value="zh">Tiếng Trung</option>

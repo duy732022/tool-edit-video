@@ -69,14 +69,14 @@ async function cutLoadResults() {
       card.style.cssText = 'border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--soft)';
       const media = document.createElement('div'); media.style.cssText = 'position:relative;cursor:pointer;background:#000';
       const img = document.createElement('img'); img.src = `/cut-thumb/${encodeURIComponent(r.stem)}/${c.anh}`;
-      img.style.cssText = 'width:100%;display:block;aspect-ratio:16/9;object-fit:contain';
+      img.style.cssText = 'width:100%;display:block;height:260px;object-fit:contain';
       const play = document.createElement('span'); play.textContent = '▶';
       play.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;font-size:34px;color:#fff;text-shadow:0 2px 8px #000';
       media.append(img, play);
       media.onclick = () => {
         const v = document.createElement('video'); v.controls = true; v.autoplay = true;
         v.src = `/cut-clip/${encodeURIComponent(r.stem)}/${encodeURIComponent(c.file)}`;
-        v.style.cssText = 'width:100%;display:block;aspect-ratio:16/9;background:#000';
+        v.style.cssText = 'width:100%;display:block;height:260px;background:#000';
         media.replaceWith(v);
       };
       const info = document.createElement('div'); info.style.cssText = 'padding:8px 10px;font-size:13px';
@@ -92,9 +92,12 @@ async function cutLoadResults() {
   });
 }
 
+function cutFitShow() { $('#cutFit').style.display = S.cat_khung_hinh === 'goc' ? 'none' : ''; }
+
 async function cutInit() {
   if (!S || S.cat_min === undefined) return setTimeout(cutInit, 300);
-  cutScan();
+  cutScan(); cutFitShow();
+  document.querySelector('[data-k="cat_khung_hinh"]').addEventListener('input', cutFitShow);
   try {
     const c = await api('/api/cut/check');
     $('#cutAiNote').textContent = c.claude
