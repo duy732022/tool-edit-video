@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force $outDir | Out-Null
 $zip = Join-Path $outDir 'Tool_Edit_Video.zip'
 if (Test-Path $zip) { Remove-Item $zip }
 
-$skip = @('.git', '.venv','__pycache__', 'xuat_ban', 'video_goc', 'video_xuat', 'video_doi_thu', '.claude', '_da_xoa')
+$skip = @('.git', '.venv','__pycache__', 'xuat_ban', 'video_goc', 'video_xuat', 'video_doi_thu', 'video_dai', 'video_cat', '_tam_cat_canh', '.claude', '_da_xoa')
 $top = 'Tool edit video'
 # cai_dat.json là cài đặt riêng của máy này (thư mục, tên máy) nên không mang theo.
 # ket_noi.json ĐƯỢC mang theo để máy mới tự báo lỗi và tự cập nhật ngay.

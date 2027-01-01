@@ -1,0 +1,459 @@
+"""Mục 7: tự tìm và cắt các cảnh hay (mặc định 30 giây – 1 phút) từ video dài.
+
+Mỗi bước ghi kết quả ra thư mục làm việc của video, chạy lại thì bước đã xong được bỏ qua:
+  am_thanh.wav → nang_luong.json → chuyen_canh.json → loi_thoai.json → canh_hay.json → cắt đoạn
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+import traceback
+import wave
+from pathlib import Path
+
+from . import baoloi, editor
+
+JOB = editor.Job()
+_whisper = None
+
+
+class Stopped(Exception):
+    pass
+
+
+def _check_stop():
+    if JOB.stop:
+        raise Stopped()
+
+
+def _read_json(p: Path):
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _write_json(p: Path, data):
+    tmp = p.with_name(p.name + ".moi")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def _popen_wait(args: list[str], dur: float = 0, parse_progress: bool = False) -> str:
+    """Chạy ffmpeg, dừng được giữa chừng, trả về phần chữ báo ra (stderr)."""
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE if parse_progress else subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                            creationflags=editor.NO_WINDOW)
+    err_lines: list[str] = []
+    t = threading.Thread(target=lambda: err_lines.extend(proc.stderr), daemon=True)
+    t.start()
+    if parse_progress and proc.stdout:
+        for line in proc.stdout:
+            if line.startswith("out_time_us=") and dur:
+                try:
+                    JOB.current_pct = min(100.0, int(line.split("=")[1]) / 1e6 / dur * 100)
+                except ValueError:
+                    pass
+            if JOB.stop:
+                break
+    while proc.poll() is None:
+        if JOB.stop:
+            proc.kill()
+        time.sleep(0.3)
+    t.join(2)
+    if JOB.stop:
+        raise Stopped()
+    text = "".join(err_lines)
+    if proc.returncode != 0:
+        tail = [ln for ln in text.splitlines() if ln.strip()][-3:]
+        raise RuntimeError("FFmpeg lỗi: " + " | ".join(tail))
+    return text
+
+
+# ---------------------------------------------------------------- bước 1–3: phân tích
+
+def step_audio(src: Path, work: Path, dur: float) -> Path:
+    wav = work / "am_thanh.wav"
+    if not wav.is_file():
+        JOB.current = "Tách âm thanh"
+        tmp = work / "am_thanh.dang_lam.wav"
+        _popen_wait([editor.find_bin("ffmpeg"), "-hide_banner", "-y", "-i", str(src), "-vn",
+                     "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                     "-progress", "pipe:1", "-nostats", str(tmp)], dur, parse_progress=True)
+        os.replace(tmp, wav)
+    return wav
+
+
+def step_energy(wav: Path, work: Path) -> list[float]:
+    """Độ to từng giây (dB). Chỗ to bất thường thường là la hét, đánh nhau, nhạc cao trào."""
+    out = work / "nang_luong.json"
+    if out.is_file():
+        return _read_json(out)
+    import numpy as np
+    JOB.current = "Đo độ to âm thanh"
+    vals: list[float] = []
+    with wave.open(str(wav), "rb") as w:
+        rate = w.getframerate()
+        while True:
+            chunk = w.readframes(rate)
+            if not chunk:
+                break
+            a = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+            rms = float(np.sqrt(np.mean(a * a))) if a.size else 0.0
+            vals.append(round(20 * np.log10(rms + 1.0), 2))
+    _write_json(out, vals)
+    return vals
+
+
+def step_scenes(src: Path, work: Path, dur: float) -> list[float]:
+    out = work / "chuyen_canh.json"
+    if out.is_file():
+        return _read_json(out)
+    JOB.current, JOB.current_pct = "Tìm các lần chuyển cảnh", 0.0
+    text = _popen_wait([editor.find_bin("ffmpeg"), "-hide_banner", "-i", str(src), "-an",
+                        "-vf", "fps=6,scale=160:-2,select='gt(scene,0.32)',showinfo",
+                        "-progress", "pipe:1", "-nostats", "-f", "null", "-"],
+                       dur, parse_progress=True)
+    cuts = [round(float(t), 2) for t in re.findall(r"pts_time:([\d.]+)", text)]
+    _write_json(out, cuts)
+    return cuts
+
+
+# ---------------------------------------------------------------- bước 4: lời thoại
+
+def _load_whisper():
+    global _whisper
+    if _whisper is None:
+        from faster_whisper import WhisperModel
+        JOB.log("   Đang nạp bộ nhận giọng nói (lần đầu có thể tải về ~1,5 GB)...")
+        threads = max(4, min(16, (os.cpu_count() or 8) - 2))
+        _whisper = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8",
+                                cpu_threads=threads)
+    return _whisper
+
+
+def step_transcript(wav: Path, work: Path, dur: float, lang: str) -> list[dict]:
+    out = work / "loi_thoai.json"
+    if out.is_file():
+        return _read_json(out)
+    import numpy as np
+    model = _load_whisper()
+    JOB.current, JOB.current_pct = "Nghe và chép lời thoại", 0.0
+    # Tự đọc wav (16 kHz mono) rồi đưa thẳng vào, tránh thư viện PyAV hay lệch phiên bản
+    with wave.open(str(wav), "rb") as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+    segments, info = model.transcribe(audio, language=None if lang in ("", "auto") else lang,
+                                      beam_size=1, vad_filter=True,
+                                      condition_on_previous_text=False)
+    JOB.log(f"   Ngôn ngữ nhận ra: {info.language}")
+    items = []
+    for seg in segments:
+        _check_stop()
+        items.append({"start": round(seg.start, 2), "end": round(seg.end, 2),
+                      "text": seg.text.strip()})
+        JOB.current_pct = min(100.0, seg.end / dur * 100) if dur else 0
+    _write_json(out, items)
+    return items
+
+
+# ---------------------------------------------------------------- bước 5: chọn cảnh
+
+def _smooth(vals: list[float], win: int) -> list[float]:
+    out, acc, q = [], 0.0, []
+    half = win // 2
+    padded = [vals[0]] * half + vals + [vals[-1]] * half
+    for i, v in enumerate(padded):
+        q.append(v)
+        acc += v
+        if len(q) > win:
+            acc -= q.pop(0)
+        if i >= win - 1:
+            out.append(acc / len(q))
+    return out[:len(vals)]
+
+
+def _zscore(vals: list[float]) -> list[float]:
+    import numpy as np
+    a = np.array(vals, dtype=float)
+    sd = float(a.std()) or 1.0
+    return list((a - float(np.median(a))) / sd)
+
+
+def second_scores(energy: list[float], cuts: list[float]) -> list[float]:
+    n = len(energy)
+    if n == 0:
+        return []
+    dens = [0.0] * n
+    for c in cuts:
+        if 0 <= int(c) < n:
+            dens[int(c)] += 1
+    e = _zscore(_smooth(energy, 5))
+    d = _zscore(_smooth(dens, 10))
+    return [0.65 * a + 0.35 * b for a, b in zip(e, d)]
+
+
+def _boundaries(energy, cuts, segs):
+    """Các mốc 'đẹp' để bắt đầu / kết thúc đoạn: đầu-cuối câu thoại, chuyển cảnh, chỗ lặng."""
+    starts, ends = [s["start"] for s in segs], [s["end"] for s in segs]
+    med = sorted(energy)[len(energy) // 2] if energy else 0
+    quiet = [float(i) for i in range(1, len(energy) - 1)
+             if energy[i] <= energy[i - 1] and energy[i] <= energy[i + 1] and energy[i] < med]
+    return sorted(starts + cuts + quiet), sorted(ends + cuts + quiet), bool(segs)
+
+
+def _snap(t: float, marks: list[float], window: float) -> float:
+    best = min(marks, key=lambda m: abs(m - t), default=t)
+    return best if abs(best - t) <= window else t
+
+
+def _fit(start: float, end: float, total: float, lo: float, hi: float, marks) -> tuple[float, float]:
+    starts, ends, has_speech = marks
+    win = 4.0 if has_speech else 3.0
+    start = _snap(start, starts, win)
+    end = _snap(end, ends, win)
+    if end - start < lo:
+        end = _snap(start + lo, [e for e in ends if e >= start + lo], win + 4) or start + lo
+        end = max(end, start + lo)
+    if end - start > hi:
+        cands = [e for e in ends if start + lo <= e <= start + hi]
+        end = max(cands) if cands else start + hi
+    start, end = max(0.0, start), min(total, end)
+    if end - start < lo:  # sát cuối video
+        start = max(0.0, end - lo)
+    return round(start, 2), round(end, 2)
+
+
+def pick_fast(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
+    sc = second_scores(energy, cuts)
+    L = int(round((lo + hi) / 2))
+    if len(sc) <= L:
+        return [{"start": 0.0, "end": round(min(total, hi), 2), "tieu_de": "Cả video",
+                 "ly_do": "Video ngắn hơn độ dài một đoạn", "diem": 5}]
+    pref = [0.0]
+    for v in sc:
+        pref.append(pref[-1] + v)
+    wins = sorted(((pref[i + L] - pref[i]) / L, i) for i in range(len(sc) - L))
+    wins.reverse()
+    chosen: list[tuple[float, int]] = []
+    for score, i in wins:
+        if all(abs(i - j) >= L + 5 for _, j in chosen):
+            chosen.append((score, i))
+        if len(chosen) >= n:
+            break
+    marks = _boundaries(energy, cuts, segs)
+    top = chosen[0][0] if chosen else 1
+    low = chosen[-1][0] if chosen else 0
+    out = []
+    for score, i in chosen:
+        s, e = _fit(i, i + L, total, lo, hi, marks)
+        peak = max(range(int(s), min(len(energy), int(e) + 1)), key=lambda k: energy[k], default=int(s))
+        diem = 6 + round(4 * (score - low) / (top - low)) if top > low else 8
+        out.append({"start": s, "end": e, "tieu_de": f"Cảnh cao trào ~{_mmss(peak)}",
+                    "ly_do": "Âm thanh dồn dập và chuyển cảnh nhanh", "diem": int(diem)})
+    return out
+
+
+def _mmss(t: float) -> str:
+    t = int(t)
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+AI_PROMPT = """Bạn là biên tập viên chuyên cắt cảnh hay từ phim drama thành video ngắn đăng TikTok, Reels, Shorts.
+Dữ liệu được gửi kèm gồm lời thoại của một video dài {total:.0f} giây (mỗi dòng có mốc [bắt đầu-kết thúc] tính bằng GIÂY) và danh sách các giây có âm thanh to bất thường.
+Hãy chọn tối đa {n} đoạn HAY NHẤT, mỗi đoạn dài từ {lo:.0f} đến {hi:.0f} giây. Ưu tiên: cãi vã, tát hoặc đánh nhau, lật mặt, bí mật bị lộ, khóc lóc, tỏ tình, trả thù, câu thoại gây sốc, cliffhanger.
+Mỗi đoạn phải xem riêng vẫn hiểu, bắt đầu ở đầu một câu thoại, kết thúc ngay sau câu chốt hoặc khoảnh khắc đỉnh điểm. Các đoạn không được trùng nhau.
+CHỈ trả về một mảng JSON, không viết gì thêm, dạng:
+[{{"start": 123.4, "end": 170.2, "tieu_de": "tiêu đề ngắn, hấp dẫn, tiếng Việt", "ly_do": "vì sao cảnh này hay", "diem": 9}}]"""
+
+
+def _claude_bin() -> str | None:
+    found = shutil.which("claude")
+    if found:
+        return found
+    p = Path(os.environ.get("USERPROFILE", "")) / ".local" / "bin" / "claude.exe"
+    return str(p) if p.is_file() else None
+
+
+def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
+    exe = _claude_bin()
+    if not exe:
+        raise RuntimeError("Máy này chưa cài Claude dòng lệnh")
+    if len(segs) < 5:
+        raise RuntimeError("Video gần như không có lời thoại")
+    loud = sorted(range(len(energy)), key=lambda i: energy[i], reverse=True)[:40]
+    med = sorted(energy)[len(energy) // 2]
+    lines = [f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}" for s in segs]
+    data = ("LỜI THOẠI:\n" + "\n".join(lines) + "\n\nÂM THANH TO BẤT THƯỜNG (giây: mức to hơn bình thường):\n"
+            + ", ".join(f"{i}: +{energy[i] - med:.0f}dB" for i in sorted(loud)))
+    JOB.current, JOB.current_pct = "AI đang đọc lời thoại và chọn cảnh", 50.0
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)
+    res = subprocess.run([exe, "-p", AI_PROMPT.format(total=total, n=n, lo=lo, hi=hi)],
+                         input=data, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", timeout=900, env=env, creationflags=editor.NO_WINDOW)
+    text = res.stdout.strip()
+    m = re.search(r"\[.*\]", text, re.S)
+    if res.returncode != 0 or not m:
+        raise RuntimeError("AI không trả lời đúng dạng: " + (text or res.stderr)[-300:])
+    raw = json.loads(m.group(0))
+    marks = _boundaries(energy, cuts, segs)
+    out: list[dict] = []
+    for it in raw:
+        try:
+            s, e = float(it["start"]), float(it["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (0 <= s < total) or e <= s:
+            continue
+        s, e = _fit(s, e, total, lo, hi, marks)
+        if any(s < o["end"] and e > o["start"] for o in out):
+            continue
+        out.append({"start": s, "end": e, "tieu_de": str(it.get("tieu_de", ""))[:120],
+                    "ly_do": str(it.get("ly_do", ""))[:300], "diem": int(it.get("diem", 7) or 7)})
+    if not out:
+        raise RuntimeError("AI không chọn được đoạn nào hợp lệ")
+    return out[:n]
+
+
+# ---------------------------------------------------------------- bước 6: cắt
+
+def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path) -> list[dict]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    clips = sorted(clips, key=lambda c: c["start"])
+    results = []
+    for k, c in enumerate(clips, 1):
+        _check_stop()
+        dur = c["end"] - c["start"]
+        st = int(c["start"])
+        name = f"{src.stem}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s.mp4"
+        dest = out_dir / name
+        JOB.current, JOB.current_pct = f"Cắt đoạn {k}/{len(clips)}", 0.0
+        if not dest.is_file():
+            tmp = dest.with_name(dest.stem + ".dang_lam.mp4")
+            try:
+                _popen_wait([editor.find_bin("ffmpeg"), "-hide_banner", "-y",
+                             "-ss", f"{c['start']:.2f}", "-i", str(src), "-t", f"{dur:.2f}",
+                             "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264",
+                             "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+                             "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                             "-progress", "pipe:1", "-nostats", "-f", "mp4", str(tmp)],
+                            dur, parse_progress=True)
+                os.replace(tmp, dest)
+            finally:
+                tmp.unlink(missing_ok=True)
+        thumb = work / f"anh_{k:02d}.jpg"
+        if not thumb.is_file():
+            editor._run([editor.find_bin("ffmpeg"), "-hide_banner", "-v", "error", "-y",
+                         "-ss", f"{c['start'] + dur / 2:.2f}", "-i", str(src), "-frames:v", "1",
+                         "-vf", "scale=360:-2", "-q:v", "4", str(thumb)])
+        JOB.log(f"   ✂ Đoạn {k}: {_mmss(c['start'])} → {_mmss(c['end'])} ({dur:.0f}s) {c['tieu_de']}")
+        results.append(dict(c, file=name, anh=thumb.name, thoi_luong=round(dur, 1)))
+    return results
+
+
+# ---------------------------------------------------------------- chạy cả loạt
+
+def process_video(src: Path, s: dict, work_root: Path, out_root: Path):
+    info = editor.probe(src)
+    total = info["duration"]
+    work = work_root / src.stem
+    work.mkdir(parents=True, exist_ok=True)
+    lo, hi = float(s["cat_min"]), float(s["cat_max"])
+    n = int(s["cat_so_doan"])
+    mode = s["cat_che_do"]
+    key = f"{mode}_{lo:.0f}_{hi:.0f}_{n}"
+    picked_file = work / f"canh_hay_{key}.json"
+
+    wav = step_audio(src, work, total)
+    energy = step_energy(wav, work)
+    _check_stop()
+    cuts = step_scenes(src, work, total)
+    _check_stop()
+    segs: list[dict] = []
+    if mode == "ai":
+        segs = step_transcript(wav, work, total, s.get("cat_ngon_ngu", "auto"))
+        _check_stop()
+
+    if picked_file.is_file():
+        clips = _read_json(picked_file)
+    else:
+        clips = None
+        if mode == "ai":
+            try:
+                clips = pick_ai(energy, cuts, segs, total, lo, hi, n)
+                JOB.log(f"   AI đã chọn {len(clips)} cảnh hay")
+            except Exception as e:
+                JOB.log(f"   Không dùng được AI ({e}) → chuyển sang cách Nhanh")
+        if clips is None:
+            clips = pick_fast(energy, cuts, segs, total, lo, hi, n)
+        _write_json(picked_file, clips)
+
+    results = step_cut(src, clips, out_root / src.stem, work)
+    _write_json(work / "ket_qua.json", {"video": src.name, "thu_muc_ra": str(out_root / src.stem),
+                                       "che_do": mode, "doan": results})
+    if s.get("cat_xoa_am_thanh", True):
+        wav.unlink(missing_ok=True)  # tệp âm thanh tạm rất nặng; các bước khác đã lưu kết quả
+    return results
+
+
+def _worker(videos: list[Path], s: dict, work_root: Path, out_root: Path):
+    try:
+        for i, src in enumerate(videos, 1):
+            if JOB.stop:
+                break
+            JOB.log(f"[{i}/{len(videos)}] {src.name}")
+            t0 = time.time()
+            try:
+                res = process_video(src, s, work_root, out_root)
+                JOB.log(f"   Xong {len(res)} đoạn sau {(time.time() - t0) / 60:.1f} phút")
+            except Stopped:
+                JOB.log("Đã dừng theo yêu cầu. Bấm chạy lại sẽ làm tiếp từ chỗ dừng.")
+                break
+            except Exception as e:
+                JOB.failed += 1
+                JOB.log(f"   LỖI: {e}")
+                JOB.errors.append((src.name, traceback.format_exc()))
+            JOB.done += 1
+    finally:
+        JOB.running, JOB.current, JOB.current_pct = False, "", 0.0
+        JOB.log(f"Kết thúc: {JOB.done - JOB.failed} video xong, {JOB.failed} lỗi.")
+        if JOB.errors:
+            name, detail = JOB.errors[0]
+            baoloi.report("Lỗi khi cắt cảnh hay",
+                          f"Video: {name}\nChế độ: {s.get('cat_che_do')}\n\n{detail[-2500:]}",
+                          s.get("ten_may", ""))
+
+
+def start(s: dict, work_root: Path):
+    with JOB.lock:
+        if JOB.running:
+            raise RuntimeError("Đang cắt rồi. Chờ xong hoặc bấm Dừng.")
+        lo, hi = float(s["cat_min"]), float(s["cat_max"])
+        if lo < 5 or hi < lo:
+            raise RuntimeError("Độ dài đoạn không hợp lệ (tối thiểu ≥ 5 giây, tối đa ≥ tối thiểu).")
+        videos = editor.list_files(s.get("cat_thu_muc_vao"), editor.VIDEO_EXT, skip_output=True)
+        if not videos:
+            raise RuntimeError("Không thấy video dài nào trong thư mục đã chọn.")
+        out_root = Path(s["cat_thu_muc_ra"])
+        out_root.mkdir(parents=True, exist_ok=True)
+        JOB.reset()
+        JOB.running, JOB.total, JOB.output_dir = True, len(videos), str(out_root)
+    threading.Thread(target=_worker, args=(videos, dict(s), work_root, out_root), daemon=True).start()
+
+
+def stop():
+    JOB.stop = True
+
+
+def results(work_root: Path) -> list[dict]:
+    out = []
+    for f in sorted(work_root.glob("*/ket_qua.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = _read_json(f)
+            data["stem"] = f.parent.name
+            out.append(data)
+        except (OSError, json.JSONDecodeError):
+            pass
+    return out

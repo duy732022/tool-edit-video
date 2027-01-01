@@ -13,7 +13,9 @@ import traceback
 from fastapi import Body, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import baoloi, doithu, editor
+from fastapi.staticfiles import StaticFiles
+
+from . import baoloi, doithu, editor, highlight
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
@@ -22,6 +24,7 @@ DIRS = {"nhac": ROOT / "nhac_trend", "logo": ROOT / "logo", "font": ROOT / "phon
 EXTS = {"nhac": editor.AUDIO_EXT, "logo": editor.IMAGE_EXT, "font": {".ttf", ".otf"},
         "doithu": editor.VIDEO_EXT}
 PRESET_DIR = ROOT / "mau_dung"
+CUT_WORK = ROOT / "_tam_cat_canh"   # kết quả phân tích từng video dài (để chạy tiếp được)
 ANALYSIS_DIR = DIRS["doithu"] / "_phan_tich"
 SETTINGS_FILE = ROOT / "cai_dat.json"
 WIN_FONT_DIR = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
@@ -52,10 +55,12 @@ def font_path(font_id: str) -> str:
         return str(DIRS["font"] / name)
     return str(WIN_FONT_DIR / "arialbd.ttf")
 
-for d in (*DIRS.values(), ROOT / "video_goc", ROOT / "video_xuat", PRESET_DIR, ANALYSIS_DIR):
+for d in (*DIRS.values(), ROOT / "video_goc", ROOT / "video_xuat", PRESET_DIR, ANALYSIS_DIR,
+          ROOT / "video_dai", ROOT / "video_cat", CUT_WORK):
     d.mkdir(exist_ok=True)
 
 app = FastAPI(title="Tool edit video")
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 @app.exception_handler(Exception)
@@ -84,6 +89,11 @@ def load_settings() -> dict:
     out = Path(s["thu_muc_ra"]) if s["thu_muc_ra"] else None
     if not out or not Path(out.anchor or ".").exists():  # ổ đĩa không có trên máy này
         s["thu_muc_ra"] = str(ROOT / "video_xuat")
+    if not s["cat_thu_muc_vao"] or not Path(s["cat_thu_muc_vao"]).is_dir():
+        s["cat_thu_muc_vao"] = str(ROOT / "video_dai")
+    out = Path(s["cat_thu_muc_ra"]) if s["cat_thu_muc_ra"] else None
+    if not out or not Path(out.anchor or ".").exists():
+        s["cat_thu_muc_ra"] = str(ROOT / "video_cat")
     return s
 
 
@@ -129,6 +139,60 @@ def state():
             "fonts": font_choices(), "doithu": _names("doithu"),
             "presets": doithu.list_presets(PRESET_DIR), "encoder": enc,
             "version": baoloi.version(), "hostname": baoloi.machine()}
+
+
+# ---------------------------------------------------------------- mục 7: cắt cảnh hay
+
+@app.post("/api/cut/run")
+def cut_run(payload: dict = Body(...)):
+    s = save_settings(payload.get("settings", {}))
+    try:
+        highlight.start(s, CUT_WORK)
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/cut/stop")
+def cut_stop():
+    highlight.stop()
+    return {"ok": True}
+
+
+@app.get("/api/cut/progress")
+def cut_progress():
+    return highlight.JOB.snapshot()
+
+
+@app.get("/api/cut/results")
+def cut_results():
+    return highlight.results(CUT_WORK)
+
+
+@app.get("/api/cut/check")
+def cut_check():
+    return {"claude": bool(highlight._claude_bin())}
+
+
+@app.get("/cut-thumb/{stem}/{file}")
+def cut_thumb(stem: str, file: str):
+    p = (CUT_WORK / Path(stem).name / Path(file).name).resolve()
+    if not p.is_file() or CUT_WORK.resolve() not in p.parents:
+        raise HTTPException(404, "Không thấy ảnh")
+    return FileResponse(p)
+
+
+@app.get("/cut-clip/{stem}/{file}")
+def cut_clip(stem: str, file: str):
+    """Phát thử đoạn đã cắt ngay trên trình duyệt."""
+    res = CUT_WORK / Path(stem).name / "ket_qua.json"
+    if not res.is_file():
+        raise HTTPException(404, "Không thấy kết quả")
+    folder = Path(json.loads(res.read_text(encoding="utf-8"))["thu_muc_ra"])
+    p = folder / Path(file).name
+    if not p.is_file():
+        raise HTTPException(404, "Không thấy đoạn video")
+    return FileResponse(p, media_type="video/mp4")
 
 
 # ---------------------------------------------------------------- báo lỗi & kết nối

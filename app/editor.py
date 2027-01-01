@@ -68,6 +68,15 @@ DEFAULTS = {
     "chat_luong": "cao",             # cao | vua
     "bo_qua_da_lam": True,
     "ten_may": "",                   # tên máy hiện trong tin báo lỗi
+    # Mục 7: cắt cảnh hay
+    "cat_thu_muc_vao": "",
+    "cat_thu_muc_ra": "",
+    "cat_min": 30,
+    "cat_max": 60,
+    "cat_so_doan": 10,
+    "cat_che_do": "ai",              # ai | nhanh
+    "cat_ngon_ngu": "auto",
+    "cat_xoa_am_thanh": True,
 }
 
 

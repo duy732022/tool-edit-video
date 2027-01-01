@@ -232,6 +232,48 @@
     <div id="rivalResult" style="margin-top:12px"></div>
   </section>
 
+  <!-- 7. Cắt cảnh hay -->
+  <section class="card full">
+    <h2><span class="num">7</span> ✂ Cắt cảnh hay từ video dài</h2>
+    <p class="hint">Chép phim dài (drama, livestream…) vào một thư mục rồi bấm <b>Bắt đầu cắt</b>. Tool tự tìm các cảnh gay cấn và cắt thành từng đoạn ngắn.
+      Mỗi đoạn bắt đầu ở đầu câu thoại và kết thúc sau câu chốt, không cắt ngang giữa câu. Các đoạn cắt xong có thể đưa sang mục 1 để ghép nhạc, logo, chữ.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+      <div>
+        <label class="field" style="margin-top:0">Thư mục chứa video dài</label>
+        <div class="row"><input type="text" data-k="cat_thu_muc_vao"><button onclick="cutPick('cat_thu_muc_vao')">📁 Chọn</button></div>
+        <div class="found" id="cutFound"></div>
+        <label class="field">Thư mục lưu các đoạn đã cắt</label>
+        <div class="row"><input type="text" data-k="cat_thu_muc_ra"><button onclick="cutPick('cat_thu_muc_ra')">📁 Chọn</button></div>
+      </div>
+      <div>
+        <label class="field" style="margin-top:0">Cách tìm cảnh hay</label>
+        <select data-k="cat_che_do">
+          <option value="ai">🧠 Thông minh: AI nghe và hiểu lời thoại (hay hơn, chậm hơn)</option>
+          <option value="nhanh">⚡ Nhanh: dựa vào chỗ âm thanh to và chuyển cảnh dồn dập</option>
+        </select>
+        <div class="hint" id="cutAiNote" style="margin:4px 0 0"></div>
+        <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
+          <span>Mỗi đoạn dài từ <input type="number" min="5" max="600" data-k="cat_min"> đến <input type="number" min="5" max="600" data-k="cat_max"> giây</span>
+          <span>Tối đa <input type="number" min="1" max="50" data-k="cat_so_doan"> đoạn mỗi video</span>
+        </div>
+        <label class="field">Ngôn ngữ của phim</label>
+        <select data-k="cat_ngon_ngu">
+          <option value="auto">Tự nhận ra</option><option value="vi">Tiếng Việt</option><option value="zh">Tiếng Trung</option>
+          <option value="en">Tiếng Anh</option><option value="ko">Tiếng Hàn</option><option value="ja">Tiếng Nhật</option><option value="th">Tiếng Thái</option>
+        </select>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      <button class="primary" id="cutRun" onclick="cutRun()">✂ Bắt đầu cắt</button>
+      <button id="cutStop" onclick="cutStop()" disabled>■ Dừng</button>
+      <button onclick="openDir(S.cat_thu_muc_ra)">📂 Mở thư mục đoạn cắt</button>
+      <div class="prog"><div class="track"><div id="cutAll"></div></div><div class="track small"><div id="cutCur"></div></div><div class="status" id="cutStatus">Sẵn sàng.</div></div>
+    </div>
+    <p class="hint" style="margin-top:8px">Phim 1 tiếng ở chế độ Thông minh mất khoảng 15–30 phút. Cứ để máy chạy, tắt giữa chừng thì lần sau bấm lại sẽ làm tiếp từ chỗ dừng.</p>
+    <pre class="log" id="cutLog" style="max-height:160px;display:none"></pre>
+    <div id="cutResults" style="margin-top:12px"></div>
+  </section>
+
   <!-- Nhật ký -->
   <section class="card full">
     <h2>📋 Nhật ký chạy <button style="margin-left:auto;font-weight:400" onclick="sendReport()">🆘 Gửi báo lỗi cho chủ tool</button></h2>
@@ -629,5 +671,6 @@ async function sendReport() {
   } catch (e) { toast('Không kết nối được tool: ' + e.message, 1); }
 })();
 </script>
+<script src="/static/cat.js"></script>
 </body>
 </html>
