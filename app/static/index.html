@@ -370,16 +370,16 @@
     <h2>⬇ Bước 1: Lấy video sản phẩm từ Facebook <span class="hint" style="margin:0;font-weight:400">(không bắt buộc, có sẵn video thì bỏ qua)</span></h2>
     <p class="hint">Dán link các video / reels (mỗi dòng một link). Tool tải hết về, chia <b>mỗi 3–4 video một nhóm</b> rồi tự ghép mỗi nhóm thành một video bán hàng theo cài đặt ở <b>Bước 2</b> bên dưới (có cả màn mở đầu mới).</p>
     <div class="tip">
-      <b>Lấy hết link của một kênh trong 1 lần bấm:</b>
+      <b>Tải cả kênh trong 1 lần bấm, không cần dán link:</b>
       <ol>
-        <li>Kéo nút này lên <b>thanh dấu trang</b> của Chrome (chỉ làm một lần): <a class="bm" id="bmLink" href="#" title="Kéo lên thanh dấu trang">📋 Lấy link video</a>
-          <br><small>Không thấy thanh dấu trang thì bấm Ctrl+Shift+B.</small></li>
-        <li>Mở trang Reels của kênh đó trên Chrome, <b>kéo xuống dưới cho hiện hết video</b>.</li>
-        <li>Bấm <b>📋 Lấy link video</b> trên thanh dấu trang → link được chép sẵn → quay lại đây bấm vào ô dưới, Ctrl+V.</li>
+        <li>Kéo nút này lên <b>thanh dấu trang</b> của Chrome (chỉ làm một lần): <a class="bm" id="bmLink" href="#" title="Kéo lên thanh dấu trang">⬇ Tải kênh này</a>
+          <br><small>Không thấy thanh dấu trang thì bấm Ctrl+Shift+B. Đã có nút "📋 Lấy link video" cũ thì xoá đi, kéo nút mới này lên.</small></li>
+        <li>Mở trang <b>Reels</b> (hoặc Video) của kênh Facebook đó trên Chrome.</li>
+        <li>Bấm <b>⬇ Tải kênh này</b> trên thanh dấu trang → gõ số video muốn tải (20, 30, 40…) → chờ nó tự kéo trang → bấm ô xanh <b>"BẤM VÀO ĐÂY"</b>. Tool tự mở ra và tải luôn.</li>
       </ol>
     </div>
     <label class="field">Link video (mỗi dòng một link)</label>
-    <textarea data-k="tai_link" id="taiLinks" rows="6" placeholder="https://www.facebook.com/reel/..."></textarea>
+    <textarea data-k="tai_link" id="taiLinks" rows="4" placeholder="Nút ⬇ Tải kênh này sẽ tự điền vào đây. Cũng có thể tự dán link video, mỗi dòng một link."></textarea>
     <div class="found" id="taiCount"></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
       <div>
@@ -850,12 +850,13 @@ async function sendReport() {
 // ---------- thanh bên: mỗi mục một trang
 const DUNG = ['video', 'nhac', 'logo', 'chu', 'doithu'];
 function go(page) {
+  page = (page || '').split('&')[0];
   if (page === 'tai') page = 'banhang';
   if (!document.querySelector(`.side a[data-go="${page}"]`)) page = 'tongquan';
   $$('[data-page]').forEach(el => el.classList.toggle('on', el.dataset.page.split(' ').includes(page)));
   $$('.side a').forEach(a => a.classList.toggle('on', a.dataset.go === page));
   document.body.classList.toggle('dung', DUNG.includes(page));
-  localStorage.trang = page; if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+  localStorage.trang = page; if (!location.hash.startsWith('#' + page)) history.replaceState(null, '', '#' + page);
   window.scrollTo(0, 0);
   if (page === 'tongquan') tqLoad();
 }

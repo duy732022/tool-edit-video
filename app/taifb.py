@@ -24,8 +24,8 @@ class Stopped(Exception):
 
 VIDEO_RE = re.compile(r"/reel/\d|/videos/(?:[^/?]+/)?\d|/watch|/share/[vr]/|fb\.watch/|story_fbid|/posts/")
 CHANNEL_MSG = ("Đây là link KÊNH, tool không tự đọc được danh sách video của kênh (Facebook bắt đăng nhập). "
-               "Hãy mở kênh đó trên Chrome, kéo xuống cho hiện hết video, bấm nút \"📋 Lấy link video\" trên thanh dấu trang "
-               "rồi dán các link video vào đây.")
+               "Hãy mở kênh đó trên Chrome rồi bấm nút \"⬇ Tải kênh này\" trên thanh dấu trang: "
+               "nó tự lấy số video bạn chọn và mở tool tải luôn.")
 
 
 def is_channel(u: str) -> bool:

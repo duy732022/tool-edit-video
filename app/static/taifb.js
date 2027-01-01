@@ -1,17 +1,68 @@
 // Mục 9: tải video Facebook cả loạt. Dùng chung S, api, post, toast, openDir, $ của trang chính.
 let taiPolling = null;
 
-// Nút dấu trang: chạy trên trang Facebook người dùng đang xem, chép hết link video/reels
+// Nút dấu trang "⬇ Tải kênh này": chạy trên trang Facebook người dùng đang xem trong Chrome.
+// Hỏi số video, tự kéo trang xuống cho tới khi đủ, rồi mở tool với danh sách link để tải luôn.
+// Hàm này được chép nguyên vào dấu trang nên không được dùng biến nào bên ngoài.
+function fbGrab(tool) {
+  if (window.__tvTai) return;
+  const want = parseInt(prompt('Tải bao nhiêu video của kênh này? (ví dụ 20, 30, 40)', '30'), 10);
+  if (!want || want < 1) return;
+  window.__tvTai = 1;
+  const rules = [[/\/reel\/(\d+)/, m => 'https://www.facebook.com/reel/' + m[1] + '/'],
+                 [/\/videos\/(?:[^/?#]+\/)?(\d{6,})/, m => 'https://www.facebook.com/watch/?v=' + m[1]],
+                 [/\/watch\/?\?v=(\d+)/, m => 'https://www.facebook.com/watch/?v=' + m[1]]];
+  const found = new Map();
+  const grab = () => document.querySelectorAll('a[href]').forEach(a => {
+    for (const [r, f] of rules) { const m = a.href.match(r); if (m) { if (!found.has(m[1])) found.set(m[1], f(m)); break; } }
+  });
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:#e8473c;color:#fff;padding:14px 18px;' +
+    'border-radius:12px;font:600 15px/1.4 Segoe UI,sans-serif;box-shadow:0 6px 24px #0006;cursor:pointer;max-width:340px';
+  document.body.appendChild(box);
+  let still = 0, last = -1, turns = 0, timer = 0;
+  const finish = () => {
+    clearInterval(timer);
+    const links = [...found.values()].slice(0, want);
+    if (!links.length) { box.remove(); window.__tvTai = 0; alert('Chưa thấy video nào. Mở trang Reels hoặc Video của kênh rồi bấm lại.'); return; }
+    const ten = ((document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*[|\-–]\s*Facebook.*$/i, '').trim()
+      || (document.querySelector('h1') || {}).innerText || '').trim();
+    box.style.background = '#16a34a';
+    box.textContent = '✅ Đã lấy ' + links.length + ' video' + (links.length < want ? ' (kênh chỉ hiện được chừng này)' : '') +
+      '. BẤM VÀO ĐÂY để mở tool và tải.';
+    box.onclick = () => {
+      window.open(tool + '/#banhang&ten=' + encodeURIComponent(ten) + '&tai=' + encodeURIComponent(links.join('\n')), '_blank');
+      box.remove(); window.__tvTai = 0;
+    };
+  };
+  box.onclick = finish;
+  timer = setInterval(() => {
+    grab();
+    box.textContent = '⬇ Đang lấy video: ' + Math.min(found.size, want) + '/' + want + ' … (bấm để dừng sớm)';
+    if (found.size >= want || ++turns > 200) return finish();
+    if (found.size === last) { if (++still >= 8) return finish(); } else { still = 0; last = found.size; }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  }, 1200);
+}
+
 (function setupBookmarklet() {
-  const code = `(()=>{const s=new Set();document.querySelectorAll('a[href]').forEach(a=>{const h=a.href;` +
-    `if(/\\/reel\\/\\d+/.test(h))s.add(h.split('?')[0]);else if(/\\/videos\\/\\d+/.test(h))s.add(h.split('?')[0]);` +
-    `else if(/\\/watch\\/?\\?v=\\d+/.test(h))s.add(h.split('&')[0]);});const t=[...s].join('\\n');` +
-    `if(!s.size){alert('Chưa thấy video nào. Mở trang Reels hoặc Video của kênh rồi kéo xuống cho hiện video.');return;}` +
-    `navigator.clipboard.writeText(t).then(()=>alert('Đã chép '+s.size+' link video. Quay lại tool, bấm vào ô link rồi Ctrl+V.'),` +
-    `()=>prompt('Chép đoạn dưới đây (Ctrl+C) rồi dán vào tool:',t));})()`;
   const a = document.getElementById('bmLink');
-  if (a) { a.href = 'javascript:' + encodeURIComponent(code); a.onclick = e => { e.preventDefault(); toast('Kéo nút này lên thanh dấu trang của Chrome, đừng bấm ở đây.'); }; }
+  if (!a) return;
+  a.href = 'javascript:' + encodeURIComponent(`(${fbGrab.toString()})(${JSON.stringify(location.origin)})`);
+  a.onclick = e => { e.preventDefault(); toast('Kéo nút này lên thanh dấu trang của Chrome, đừng bấm ở đây.'); };
 })();
+
+// Mở từ nút "Tải kênh này": link nằm trong địa chỉ trang → điền sẵn rồi tải luôn
+function taiFromHash() {
+  const h = location.hash.slice(1); if (!h.includes('tai=')) return;
+  const q = new URLSearchParams(h.slice(h.indexOf('&') + 1));
+  history.replaceState(null, '', '#banhang');
+  const links = q.get('tai') || ''; if (!links) return;
+  S.tai_link = links; if (q.get('ten')) S.tai_ten_kenh = q.get('ten');
+  fill(); taiCount();
+  toast(`Đã nhận ${links.split('\n').length} video từ Facebook, bắt đầu tải...`);
+  setTimeout(taiRun, 600);
+}
 
 function taiCount() {
   const size = Number(S.tai_moi_nhom) || 4;
@@ -20,7 +71,7 @@ function taiCount() {
   const chans = links.filter(u => u.includes('facebook.com') && !videoRe.test(u)).length;
   const vids = links.length - chans;
   $('#taiCount').textContent = (vids ? `Có ${vids} link video → khoảng ${Math.floor(vids / size) || 1} video bán hàng (mỗi video gộp ${size}). ` : '') +
-    (chans ? `⚠ ${chans} link là link KÊNH, tool không tải được. Mở kênh trên Chrome, bấm nút "📋 Lấy link video" rồi dán link video vào đây.` : '');
+    (chans ? `⚠ ${chans} link là link KÊNH, tool không tải được. Mở kênh trên Chrome rồi bấm nút "⬇ Tải kênh này" trên thanh dấu trang.` : '');
 }
 document.getElementById('taiLinks')?.addEventListener('input', taiCount);
 document.querySelector('[data-k="tai_moi_nhom"]')?.addEventListener('input', taiCount);
@@ -53,6 +104,6 @@ async function taiPoll() {
 
 (async function taiInit() {
   if (!S || S.tai_moi_nhom === undefined) return setTimeout(taiInit, 300);
-  taiCount();
+  taiCount(); taiFromHash();
   try { const p = await api('/api/tai/progress'); if (p.running) taiStartPolling(); else if (p.logs.length) taiPoll(); } catch {}
 })();
