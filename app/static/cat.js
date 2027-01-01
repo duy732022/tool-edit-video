@@ -94,16 +94,37 @@ async function cutLoadResults() {
 
 function cutFitShow() { $('#cutFit').style.display = S.cat_khung_hinh === 'goc' ? 'none' : ''; }
 
+async function cutAiCheck() {
+  try {
+    const c = await api('/api/cut/check');
+    const note = $('#cutAiNote');
+    note.style.color = c.nguon ? '' : '#c0392b';
+    note.textContent = c.nguon === 'claude'
+      ? '✅ Chế độ Thông minh dùng Claude cài trên máy này.'
+      : c.nguon === 'api'
+        ? '✅ Chế độ Thông minh dùng khoá API đã lưu (tính tiền theo lượt dùng).'
+        : '⚠ Máy này chưa có AI: chế độ Thông minh sẽ tự chuyển sang cách Nhanh, đoạn cắt KHÔNG có tiêu đề. Dán khoá API bên dưới để bật AI.';
+    $('#cutKeyRow').style.display = c.nguon === 'claude' ? 'none' : '';
+    $('#cutKeyDel').style.display = c.nguon === 'api' ? '' : 'none';
+  } catch {}
+}
+
+async function cutSaveKey(remove) {
+  const k = remove ? '' : $('#cutKey').value.trim();
+  if (!remove && !k.startsWith('sk-ant-')) return toast('Khoá API phải bắt đầu bằng sk-ant-');
+  try {
+    await post('/api/connect', { anthropic_api_key: k });
+    $('#cutKey').value = '';
+    toast(remove ? 'Đã xoá khoá API' : 'Đã lưu khoá API. Chế độ Thông minh đã bật.');
+    cutAiCheck();
+  } catch (e) { toast('Lưu khoá không được: ' + e.message); }
+}
+
 async function cutInit() {
   if (!S || S.cat_min === undefined) return setTimeout(cutInit, 300);
   cutScan(); cutFitShow();
   document.querySelector('[data-k="cat_khung_hinh"]').addEventListener('input', cutFitShow);
-  try {
-    const c = await api('/api/cut/check');
-    $('#cutAiNote').textContent = c.claude
-      ? 'Chế độ Thông minh dùng Claude trên máy này để hiểu nội dung phim.'
-      : '⚠ Máy này chưa có Claude dòng lệnh nên chế độ Thông minh sẽ tự chuyển sang cách Nhanh.';
-  } catch {}
+  cutAiCheck();
   cutLoadResults();
   try { const p = await api('/api/cut/progress'); if (p.running) cutStartPolling(); } catch {}
 }

@@ -252,6 +252,11 @@
           <option value="nhanh">⚡ Nhanh: dựa vào chỗ âm thanh to và chuyển cảnh dồn dập</option>
         </select>
         <div class="hint" id="cutAiNote" style="margin:4px 0 0"></div>
+        <div class="row" id="cutKeyRow" style="margin-top:6px;gap:6px;flex-wrap:wrap;display:none">
+          <input type="password" id="cutKey" placeholder="Dán khoá API (sk-ant-...) vào đây" autocomplete="off" style="flex:1;min-width:180px">
+          <button class="btn" onclick="cutSaveKey()">💾 Lưu khoá</button>
+          <button class="btn" id="cutKeyDel" onclick="cutSaveKey(true)" style="display:none">Xoá khoá</button>
+        </div>
         <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
           <span>Mỗi đoạn dài từ <input type="number" min="5" max="600" data-k="cat_min"> đến <input type="number" min="5" max="600" data-k="cat_max"> giây</span>
           <span>Tối đa <input type="number" min="1" max="50" data-k="cat_so_doan"> đoạn mỗi video</span>

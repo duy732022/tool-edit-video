@@ -171,7 +171,7 @@ def cut_results():
 
 @app.get("/api/cut/check")
 def cut_check():
-    return {"claude": bool(highlight._claude_bin())}
+    return {"claude": bool(highlight._claude_bin()), "nguon": highlight.ai_source()}
 
 
 @app.get("/cut-thumb/{stem}/{file}")
@@ -200,7 +200,8 @@ def cut_clip(stem: str, file: str):
 def _conn_info() -> dict:
     c = baoloi.load_conf()
     return {"has_token": bool(c.get("telegram_token")), "has_chat": bool(c.get("telegram_chat_id")),
-            "github_repo": c.get("github_repo", ""), "version": baoloi.version()}
+            "github_repo": c.get("github_repo", ""), "version": baoloi.version(),
+            "has_ai_key": bool(c.get("anthropic_api_key"))}
 
 
 @app.get("/api/connect")
@@ -214,6 +215,8 @@ def connect_save(payload: dict = Body(...)):
     token = str(payload.get("telegram_token") or "").strip()
     if token:
         new.update(telegram_token=token, telegram_chat_id="")
+    if "anthropic_api_key" in payload:
+        new["anthropic_api_key"] = str(payload["anthropic_api_key"] or "").strip()
     if "github_repo" in payload:
         repo = str(payload["github_repo"] or "").strip().strip("/")
         repo = repo.replace("https://github.com/", "").removesuffix(".git")

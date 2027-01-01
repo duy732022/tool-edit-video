@@ -281,10 +281,64 @@ def _claude_bin() -> str | None:
     return str(p) if p.is_file() else None
 
 
+AI_MODEL = "claude-opus-5-6"
+
+
+def ai_key() -> str:
+    return str(baoloi.load_conf().get("anthropic_api_key") or "").strip()
+
+
+def ai_source() -> str:
+    """'claude' = Claude cài trên máy (miễn phí theo tài khoản), 'api' = khoá API, '' = không có."""
+    if _claude_bin():
+        return "claude"
+    return "api" if ai_key() else ""
+
+
+def _ask_claude_cli(exe: str, prompt: str, data: str) -> str:
+    env = dict(os.environ)
+    env.pop("CLAUDECODE", None)
+    res = subprocess.run([exe, "-p", prompt], input=data, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", timeout=900, env=env,
+                         creationflags=editor.NO_WINDOW)
+    if res.returncode != 0:
+        raise RuntimeError("Claude trên máy báo lỗi: " + (res.stdout or res.stderr)[-300:])
+    return res.stdout
+
+
+def _ask_api(prompt: str, data: str) -> str:
+    import anthropic
+    client = anthropic.Anthropic(api_key=ai_key(), timeout=900, max_retries=3)
+    try:
+        with client.beta.messages.stream(
+                model=AI_MODEL, max_tokens=32000,
+                betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+                output_config={"effort": "medium"},
+                messages=[{"role": "user", "content": prompt + "\n\n" + data}]) as stream:
+            msg = stream.get_final_message()
+    except anthropic.AuthenticationError:
+        raise RuntimeError("Khoá API sai hoặc đã bị xoá")
+    except anthropic.PermissionDeniedError:
+        raise RuntimeError("Khoá API không có quyền dùng AI")
+    except anthropic.RateLimitError:
+        raise RuntimeError("AI đang quá tải hoặc tài khoản chạm hạn mức, thử lại sau")
+    except anthropic.BadRequestError as e:
+        if "credit" in str(e).lower():
+            raise RuntimeError("Tài khoản API hết tiền, cần nạp thêm")
+        raise RuntimeError(f"AI từ chối yêu cầu: {e.message}")
+    except anthropic.APIConnectionError:
+        raise RuntimeError("Không kết nối được tới AI, kiểm tra mạng")
+    except anthropic.APIStatusError as e:
+        raise RuntimeError(f"Máy chủ AI lỗi ({e.status_code}), thử lại sau")
+    if msg.stop_reason == "refusal":
+        raise RuntimeError("AI từ chối xử lý nội dung phim này")
+    return "".join(b.text for b in msg.content if b.type == "text")
+
+
 def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
-    exe = _claude_bin()
-    if not exe:
-        raise RuntimeError("Máy này chưa cài Claude dòng lệnh")
+    src = ai_source()
+    if not src:
+        raise RuntimeError("Máy này chưa có Claude và chưa nhập khoá API")
     if len(segs) < 5:
         raise RuntimeError("Video gần như không có lời thoại")
     loud = sorted(range(len(energy)), key=lambda i: energy[i], reverse=True)[:40]
@@ -293,15 +347,12 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
     data = ("LỜI THOẠI:\n" + "\n".join(lines) + "\n\nÂM THANH TO BẤT THƯỜNG (giây: mức to hơn bình thường):\n"
             + ", ".join(f"{i}: +{energy[i] - med:.0f}dB" for i in sorted(loud)))
     JOB.current, JOB.current_pct = "AI đang đọc lời thoại và chọn cảnh", 50.0
-    env = dict(os.environ)
-    env.pop("CLAUDECODE", None)
-    res = subprocess.run([exe, "-p", AI_PROMPT.format(total=total, n=n, lo=lo, hi=hi)],
-                         input=data, capture_output=True, text=True, encoding="utf-8",
-                         errors="replace", timeout=900, env=env, creationflags=editor.NO_WINDOW)
-    text = res.stdout.strip()
+    prompt = AI_PROMPT.format(total=total, n=n, lo=lo, hi=hi)
+    text = (_ask_claude_cli(_claude_bin(), prompt, data) if src == "claude"
+            else _ask_api(prompt, data)).strip()
     m = re.search(r"\[.*\]", text, re.S)
-    if res.returncode != 0 or not m:
-        raise RuntimeError("AI không trả lời đúng dạng: " + (text or res.stderr)[-300:])
+    if not m:
+        raise RuntimeError("AI không trả lời đúng dạng: " + text[-300:])
     raw = json.loads(m.group(0))
     marks = _boundaries(energy, cuts, segs)
     out: list[dict] = []
@@ -329,12 +380,20 @@ def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path, s: dict,
     out_dir.mkdir(parents=True, exist_ok=True)
     clips = sorted(clips, key=lambda c: c["start"])
     tg = khung.tag(s)  # tên tệp đổi theo khung hình, đổi khung thì cắt lại bản mới
+    prefix = short_name(src.stem, 30)
+    keep = set()
+    for k, c in enumerate(clips, 1):
+        st = int(c["start"])
+        keep.add(f"{prefix}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4")
+    for old in out_dir.glob(f"{prefix}_canh*{tg}.mp4"):  # đoạn của lần chọn trước (vd. cách Nhanh)
+        if old.name not in keep and not old.name.endswith(".dang_lam.mp4"):
+            old.unlink(missing_ok=True)
     results = []
     for k, c in enumerate(clips, 1):
         _check_stop()
         dur = c["end"] - c["start"]
         st = int(c["start"])
-        name = f"{short_name(src.stem, 30)}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4"
+        name = f"{prefix}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4"
         dest = out_dir / name
         JOB.current, JOB.current_pct = f"Cắt đoạn {k}/{len(clips)}", 0.0
         if not dest.is_file():
@@ -416,9 +475,13 @@ def process_video(src: Path, s: dict, work_root: Path, out_root: Path):
                 clips = pick_ai(energy, cuts, segs, total, lo, hi, n)
                 JOB.log(f"   AI đã chọn {len(clips)} cảnh hay")
             except Exception as e:
-                JOB.log(f"   Không dùng được AI ({e}) → chuyển sang cách Nhanh")
+                JOB.log(f"   ⚠ Không dùng được AI ({e}) → chuyển sang cách Nhanh, đoạn sẽ không có tiêu đề")
+                baoloi.report("AI chọn cảnh không chạy, đã chuyển sang cách Nhanh",
+                              f"Video: {src.name}\nLý do: {e}", key=f"ai_fail_{e}"[:80])
         if clips is None:
             clips = pick_fast(energy, cuts, segs, total, lo, hi, n)
+            # kết quả cách Nhanh lưu riêng, lần sau có AI thì chọn lại bằng AI
+            picked_file = work / f"canh_hay_nhanh_{lo:.0f}_{hi:.0f}_{n}.json"
         _write_json(picked_file, clips)
 
     results = step_cut(src, clips, out_root / short, work, s, cuts, info)
