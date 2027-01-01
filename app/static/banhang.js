@@ -14,12 +14,31 @@ async function bhScan() {
   try {
     const r = await post('/api/bh/scan', { folder: S.bh_thu_muc_vao });
     el.textContent = '';
+    bhKenhLoad();
     if (!r.exists) { el.textContent = '⚠ Thư mục này không tồn tại.'; return; }
     if (!r.products.length) { el.textContent = '⚠ Chưa có video nào. Chép các video của sản phẩm vào đây.'; return; }
     const b = document.createElement('b'); b.textContent = `Có ${r.products.length} sản phẩm: `;
     el.append(b, r.products.slice(0, 4).map(p => `${p.name} (${p.count} video)`).join(', ') + (r.products.length > 4 ? '…' : ''));
     if (r.products.some(p => p.count < 2)) el.append(' · ⚠ sản phẩm chỉ có 1 video thì không có gì để ghép thêm.');
   } catch (e) { el.textContent = e.message; }
+}
+
+async function bhKenhLoad() {
+  const sel = $('#bhKenh'); if (!sel) return;
+  let list = []; try { list = await post('/api/bh/kenh', { folder: S.bh_thu_muc_vao }); } catch {}
+  const old = sel.value; sel.innerHTML = '';
+  if (!list.length) { sel.add(new Option('Chưa có kênh nào đã tải video', '')); $('#bhTronBtn').disabled = true; return; }
+  list.forEach(k => sel.add(new Option(`${k.name} (${k.count} video)`, k.name)));
+  if (list.some(k => k.name === old)) sel.value = old;
+  $('#bhTronBtn').disabled = false;
+}
+
+async function bhTron() {
+  const kenh = $('#bhKenh').value; if (!kenh) return;
+  try {
+    await post('/api/bh/tron', { settings: S, kenh, size: Number($('#bhTronSize').value) });
+    toast('Đang trộn lại và ghép bản mới...'); $('#bhLog').style.display = ''; bhStartPolling();
+  } catch (e) { toast(e.message, 1); }
 }
 
 async function bhRun() {

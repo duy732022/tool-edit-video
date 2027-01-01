@@ -45,7 +45,7 @@ async function taiPoll() {
   if (!p.running && taiPolling) {
     clearInterval(taiPolling); taiPolling = null;
     if (p.total) {
-      toast('Tải xong!');
+      toast('Tải xong!'); if (typeof bhKenhLoad === 'function') bhKenhLoad();
       if (S.tai_ghep_luon && typeof bhStartPolling === 'function') { bhStartPolling(); $('#bhRun').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     }
   }

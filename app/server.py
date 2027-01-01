@@ -305,6 +305,21 @@ def bh_scan(payload: dict = Body(...)):
             "products": [{"name": n, "count": len(v)} for n, v in items]}
 
 
+@app.post("/api/bh/kenh")
+def bh_kenh(payload: dict = Body(...)):
+    return banhang.channels(payload.get("folder"))
+
+
+@app.post("/api/bh/tron")
+def bh_tron(payload: dict = Body(...)):
+    s = save_settings(payload.get("settings", {}))
+    try:
+        banhang.start_tron(s, BH_WORK, str(payload.get("kenh", "")), int(payload.get("size") or 4))
+    except (RuntimeError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
 @app.get("/bh-thumb/{stem}")
 def bh_thumb(stem: str):
     p = (BH_WORK / Path(stem).name / "anh.jpg").resolve()

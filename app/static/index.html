@@ -444,6 +444,15 @@
         <div class="hint" style="margin-top:6px">AI xem hình từng video để chọn phần công năng (dùng Claude trên máy hoặc khoá API ở mục 7).</div>
       </div>
     </div>
+    <div class="tip" style="margin-top:14px">
+      <b>🔀 Làm bản mới từ video cũ</b> <span class="hint" style="margin:0">(không cần tải lại)</span>
+      <div class="hint" style="margin:4px 0 8px">Lấy hết video đã có của một kênh, xáo trộn thứ tự, chia nhóm mới rồi ghép ra các video bán hàng mới (cảnh mở đầu, chữ mở màn cũng khác). Video gốc vẫn để nguyên.</div>
+      <div class="row" style="flex-wrap:wrap">
+        <select id="bhKenh" style="flex:1;min-width:200px"></select>
+        <select id="bhTronSize" style="width:auto"><option value="3">mỗi video gộp 3</option><option value="4" selected>mỗi video gộp 4</option><option value="5">mỗi video gộp 5</option></select>
+        <button class="blue" id="bhTronBtn" onclick="bhTron()">🔀 Trộn lại &amp; ghép</button>
+      </div>
+    </div>
     <div class="row" style="margin-top:14px;flex-wrap:wrap">
       <button class="primary" id="bhRun" onclick="bhRun()">🛍 Ghép video bán hàng</button>
       <button id="bhStop" onclick="bhStop()" disabled>■ Dừng</button>

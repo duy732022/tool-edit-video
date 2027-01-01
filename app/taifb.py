@@ -110,8 +110,7 @@ def _worker(links: list[str], s: dict, root: Path, size: int, ghep: bool, bh_wor
         # chia nhóm: các video chưa có nhóm, theo thứ tự tải, mỗi nhóm `size` video
         loose = sorted(p for p in root.glob("*.mp4"))
         n_old = len([d for d in root.iterdir() if d.is_dir() and d.name.startswith("nhom_")])
-        n_g = max(1, len(loose) // size)  # chia đều: 10 video, nhóm 4 → 2 nhóm 5 (không để nhóm lẻ 2)
-        groups = [loose[k * len(loose) // n_g:(k + 1) * len(loose) // n_g] for k in range(n_g)] if loose else []
+        groups = banhang.split_even(loose, size)
         made = []
         for g_i, g in enumerate(groups, n_old + 1):
             if len(g) < 2 and not JOB.stop:

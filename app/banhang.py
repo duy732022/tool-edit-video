@@ -14,6 +14,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import random
 import re
 import subprocess
 import threading
@@ -497,12 +498,53 @@ def _worker(items, s, work_root: Path, out_root: Path):
                           s.get("ten_may", ""))
 
 
-def start(s: dict, work_root: Path):
+def split_even(items: list, size: int) -> list[list]:
+    """Chia đều thành các nhóm khoảng `size` phần tử (10 video, nhóm 4 → 5+5, không để nhóm lẻ 2)."""
+    n = max(1, len(items) // max(2, size))
+    return [items[k * len(items) // n:(k + 1) * len(items) // n] for k in range(n)] if items else []
+
+
+def _all_videos(folder: Path) -> list[Path]:
+    return sorted(p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in editor.VIDEO_EXT
+                  and not p.name.startswith(".") and ".dang_lam" not in p.name
+                  and not any(part.startswith("_") for part in p.relative_to(folder).parts[:-1]))
+
+
+def channels(folder) -> list[dict]:
+    """Các kênh / thư mục đã có video (tính cả video trong thư mục con nhom_xx) để trộn lại."""
+    root = Path(folder) if folder else None
+    if not root or not root.is_dir():
+        return []
+    out = []
+    for sub in sorted((p for p in root.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))),
+                      key=lambda p: p.name.lower()):
+        n = len(_all_videos(sub))
+        if n >= 2:
+            out.append({"name": sub.name, "count": n})
+    return out
+
+
+def start_tron(s: dict, work_root: Path, kenh: str, size: int):
+    """Lấy hết video cũ của một kênh, xáo ngẫu nhiên, chia nhóm mới rồi ghép ra các bản mới.
+    Video gốc để nguyên chỗ cũ, không phải tải lại."""
+    folder = Path(s["bh_thu_muc_vao"]) / Path(kenh).name
+    vids = _all_videos(folder) if folder.is_dir() else []
+    if len(vids) < 2:
+        raise RuntimeError("Kênh này chưa có đủ video (cần ít nhất 2).")
+    random.shuffle(vids)
+    tag = time.strftime("%d%m%H%M")
+    items = [(f"{folder.name[:20]}_tron{tag}_{k:02d}", sorted(g)) for k, g in enumerate(split_even(vids, size), 1)]
+    start(s, work_root, items)
+    JOB.log(f"Trộn lại {len(vids)} video cũ của {folder.name} thành {len(items)} nhóm mới.")
+
+
+def start(s: dict, work_root: Path, items: list | None = None):
     with JOB.lock:
         if JOB.running:
             raise RuntimeError("Đang ghép rồi. Chờ xong hoặc bấm Dừng.")
-        items = products(s.get("bh_thu_muc_vao"))
-        if s.get("_chi_nhom"):  # mục 9 gọi sang: chỉ ghép các nhóm vừa tải
+        if items is None:
+            items = products(s.get("bh_thu_muc_vao"))
+        if s.get("_chi_nhom") and items:  # mục 9 gọi sang: chỉ ghép các nhóm vừa tải
             items = [it for it in items if it[0] in s["_chi_nhom"]]
         if not items:
             raise RuntimeError("Không thấy video nào trong thư mục đã chọn.")
