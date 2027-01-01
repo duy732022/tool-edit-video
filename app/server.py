@@ -193,7 +193,7 @@ def tong_quan():
     jobs = []
     for ten, job, trang in (("Dựng video hàng loạt", editor.JOB, "video"), ("Cắt cảnh hay", highlight.JOB, "cat"),
                             ("Ghép video bán hàng", banhang.JOB, "banhang"),
-                            ("Tải video Facebook", taifb.JOB, "tai")):
+                            ("Tải video Facebook", taifb.JOB, "banhang")):
         snap = job.snapshot()
         jobs.append({"ten": ten, "trang": trang, **{k: snap.get(k) for k in ("running", "done", "total", "failed", "current")}})
     recent = []

@@ -120,7 +120,6 @@
   <a data-go="doithu"><i>🔍</i>Học video đối thủ</a>
   <div class="grp">CÔNG CỤ</div>
   <a data-go="cat"><i>✂</i>Cắt cảnh hay</a>
-  <a data-go="tai"><i>⬇</i>Tải video Facebook</a>
   <a data-go="banhang"><i>🛍</i>Video bán hàng</a>
   <div class="grp">HỆ THỐNG</div>
   <a data-go="nhatky"><i>📋</i>Nhật ký</a>
@@ -141,8 +140,8 @@
         <div class="quick">
           <button data-go="video">🎬 Dựng video hàng loạt<small>Ghép nhạc, logo, chữ cho cả thư mục</small></button>
           <button data-go="cat">✂ Cắt cảnh hay<small>Từ phim dài ra các đoạn 30–60 giây</small></button>
-          <button data-go="banhang">🛍 Ghép video bán hàng<small>Gộp nhiều video một sản phẩm</small></button>
-          <button data-go="tai">⬇ Tải video Facebook<small>Dán link kênh, tải cả loạt rồi ghép</small></button>
+          <button data-go="banhang">🛍 Video bán hàng<small>Tải video Facebook rồi ghép 30s–1 phút</small></button>
+          <button data-go="doithu">🔍 Học video đối thủ<small>Lấy cách dựng của người khác</small></button>
         </div>
         <div class="hint" id="tqAi" style="margin:12px 0 0"></div>
       </section>
@@ -367,9 +366,9 @@
   </section>
 
   <!-- 9. Tải video Facebook -->
-  <section data-page="tai" class="card full">
-    <h2>⬇ Tải video Facebook cả loạt</h2>
-    <p class="hint">Dán link các video / reels (mỗi dòng một link). Tool tải hết về, chia <b>mỗi 3–4 video một nhóm</b> rồi tự ghép mỗi nhóm thành một video bán hàng theo cài đặt ở trang <a data-go="banhang" href="#">Video bán hàng</a> (có cả màn mở đầu mới).</p>
+  <section data-page="banhang" class="card full">
+    <h2>⬇ Bước 1: Lấy video sản phẩm từ Facebook <span class="hint" style="margin:0;font-weight:400">(không bắt buộc, có sẵn video thì bỏ qua)</span></h2>
+    <p class="hint">Dán link các video / reels (mỗi dòng một link). Tool tải hết về, chia <b>mỗi 3–4 video một nhóm</b> rồi tự ghép mỗi nhóm thành một video bán hàng theo cài đặt ở <b>Bước 2</b> bên dưới (có cả màn mở đầu mới).</p>
     <div class="tip">
       <b>Lấy hết link của một kênh trong 1 lần bấm:</b>
       <ol>
@@ -404,7 +403,7 @@
 
   <!-- 8. Ghép video bán hàng -->
   <section data-page="banhang" class="card full">
-    <h2>🛍 Ghép video bán hàng</h2>
+    <h2>🛍 Bước 2: Ghép video bán hàng</h2>
     <p class="hint">Gộp nhiều video quay cùng một sản phẩm thành <b>một video bán hàng</b>. Video đầu giữ đủ tình huống (vấn đề → sản phẩm giải quyết),
       các video sau chỉ lấy <b>phần công năng</b> (sản phẩm đang được dùng), đoạn cuối giữ câu kêu gọi mua. Mỗi đoạn giữ tiếng gốc.<br>
       Mỗi sản phẩm để trong <b>một thư mục con</b> (ví dụ <i>video_san_pham\coc_snoopy\</i>) thì tool làm nhiều sản phẩm một lượt. Chỉ có 1 sản phẩm thì bỏ thẳng video vào thư mục.</p>
@@ -842,6 +841,7 @@ async function sendReport() {
 // ---------- thanh bên: mỗi mục một trang
 const DUNG = ['video', 'nhac', 'logo', 'chu', 'doithu'];
 function go(page) {
+  if (page === 'tai') page = 'banhang';
   if (!document.querySelector(`.side a[data-go="${page}"]`)) page = 'tongquan';
   $$('[data-page]').forEach(el => el.classList.toggle('on', el.dataset.page.split(' ').includes(page)));
   $$('.side a').forEach(a => a.classList.toggle('on', a.dataset.go === page));

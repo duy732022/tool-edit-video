@@ -46,7 +46,7 @@ async function taiPoll() {
     clearInterval(taiPolling); taiPolling = null;
     if (p.total) {
       toast('Tải xong!');
-      if (S.tai_ghep_luon && typeof bhStartPolling === 'function') bhStartPolling();
+      if (S.tai_ghep_luon && typeof bhStartPolling === 'function') { bhStartPolling(); $('#bhRun').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     }
   }
 }
