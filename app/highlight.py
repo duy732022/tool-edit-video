@@ -5,6 +5,7 @@ Mỗi bước ghi kết quả ra thư mục làm việc của video, chạy lạ
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -333,7 +334,7 @@ def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path, s: dict,
         _check_stop()
         dur = c["end"] - c["start"]
         st = int(c["start"])
-        name = f"{src.stem}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4"
+        name = f"{short_name(src.stem, 30)}_canh{k:02d}_{st // 60:02d}m{st % 60:02d}s{tg}.mp4"
         dest = out_dir / name
         JOB.current, JOB.current_pct = f"Cắt đoạn {k}/{len(clips)}", 0.0
         if not dest.is_file():
@@ -368,10 +369,27 @@ def step_cut(src: Path, clips: list[dict], out_dir: Path, work: Path, s: dict,
 
 # ---------------------------------------------------------------- chạy cả loạt
 
+def short_name(stem: str, limit: int = 40) -> str:
+    """Tên gọn cho thư mục và đoạn cắt: tên phim tải về thường rất dài, lặp 2 lần là vượt
+    giới hạn 260 ký tự đường dẫn của Windows. Bỏ đuôi tải về, cắt ngắn, thêm mã để không trùng."""
+    if len(stem) <= limit:
+        return stem
+    s = re.sub(r"^(YTSave\.to_|SnapSave\.io_|ssstik\.io_|savefrom\.net_)", "", stem, flags=re.I)
+    s = re.sub(r"^YouTube_Media_[A-Za-z0-9_-]{11}_", "", s)
+    s = re.sub(r"_?(\d{3,4}p|hd|fhd)$", "", s, flags=re.I)
+    s = re.sub(r"[\s_\-.]+", "_", s).strip("_") or "video"
+    tag = hashlib.md5(stem.encode("utf-8")).hexdigest()[:4]
+    return f"{s[:limit].rstrip('_')}_{tag}"
+
+
 def process_video(src: Path, s: dict, work_root: Path, out_root: Path):
     info = editor.probe(src)
     total = info["duration"]
-    work = work_root / src.stem
+    short = short_name(src.stem)
+    work = work_root / short
+    old = work_root / src.stem  # bản cũ đặt thư mục theo tên đầy đủ: giữ lại kết quả đã phân tích
+    if old != work and old.is_dir() and not work.exists():
+        os.replace(old, work)
     work.mkdir(parents=True, exist_ok=True)
     lo, hi = float(s["cat_min"]), float(s["cat_max"])
     n = int(s["cat_so_doan"])
@@ -403,8 +421,8 @@ def process_video(src: Path, s: dict, work_root: Path, out_root: Path):
             clips = pick_fast(energy, cuts, segs, total, lo, hi, n)
         _write_json(picked_file, clips)
 
-    results = step_cut(src, clips, out_root / src.stem, work, s, cuts, info)
-    _write_json(work / "ket_qua.json", {"video": src.name, "thu_muc_ra": str(out_root / src.stem),
+    results = step_cut(src, clips, out_root / short, work, s, cuts, info)
+    _write_json(work / "ket_qua.json", {"video": src.name, "thu_muc_ra": str(out_root / short),
                                        "che_do": mode, "doan": results})
     if s.get("cat_xoa_am_thanh", True):
         wav.unlink(missing_ok=True)  # tệp âm thanh tạm rất nặng; các bước khác đã lưu kết quả
