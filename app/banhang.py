@@ -117,8 +117,13 @@ Hãy ghép thành MỘT video bán hàng dài tối đa {max_len} giây, sao cho
 3. ĐOẠN CUỐI CÙNG của cả video: nên là video có câu/cảnh kêu gọi mua hàng ở cuối, và giữ phần kêu gọi đó.
 4. Mỗi đoạn dài ít nhất 2 giây, cắt ở chỗ chuyển cảnh. Tổng quá dài thì rút ngắn từng đoạn công năng chứ đừng bỏ video.
 
+5. Thêm hai thứ để làm MỚI đoạn mở đầu (tránh giống hệt video gốc):
+   - "hook": một câu mở đầu thật ngắn gây tò mò (tối đa 7 từ), VIẾT CÙNG NGÔN NGỮ với chữ đang hiện trên video (video chữ tiếng Anh thì viết tiếng Anh). Không bịa công dụng không có trong video.
+   - "hook_canh": 3 khoảnh khắc ấn tượng nhất cho thấy công năng (ví dụ con số nhiệt độ hiện lên, lúc rót, lúc bấm nút), lấy từ các video KHÁC video mở đầu nếu được, mỗi cái ghi số video và giây.
+
 CHỈ trả về một JSON, không viết gì thêm, dạng:
-{{"mo_dau": 0, "doan": [{{"video": 0, "start": 0.0, "end": 15.3, "mo_ta": "tả ngắn tiếng Việt"}}, {{"video": 2, "start": 6.8, "end": 13.9, "mo_ta": "..."}}]}}
+{{"mo_dau": 0, "doan": [{{"video": 0, "start": 0.0, "end": 15.3, "mo_ta": "tả ngắn tiếng Việt"}}, {{"video": 2, "start": 6.8, "end": 13.9, "mo_ta": "..."}}],
+ "hook": "...", "hook_canh": [{{"video": 2, "giay": 9.5}}, {{"video": 1, "giay": 11.0}}, {{"video": 0, "giay": 10.0}}]}}
 "video" là số thứ tự video (bắt đầu từ 0). Các đoạn xếp đúng thứ tự xuất hiện trong video ghép."""
 
 
@@ -256,7 +261,63 @@ def clean_plan(raw: list, infos: list[dict], max_len: float) -> list[dict]:
 
 # ---------------------------------------------------------------- dựng
 
-def render(plan: list[dict], infos: list[dict], s: dict, dest: Path):
+SPEED = 1.05   # đoạn mở đầu chạy nhanh hơn một chút
+FONT_BOLD = "C\\:/Windows/Fonts/arialbd.ttf"
+
+
+def seg_len(p: dict) -> float:
+    d = p["end"] - p["start"]
+    return d / SPEED if p.get("kieu") == "mo_dau" else d
+
+
+def _wrap(text: str, width: int = 16) -> str:
+    lines, cur = [], ""
+    for w in text.split():
+        if cur and len(cur) + 1 + len(w) > width:
+            lines.append(cur); cur = w
+        else:
+            cur = (cur + " " + w).strip()
+    if cur:
+        lines.append(cur)
+    return "\n".join(lines[:3])
+
+
+def _ff_path(p: Path) -> str:
+    return str(p).replace("\\", "/").replace(":", "\\:").replace("'", "")
+
+
+def build_segments(plan: list[dict], infos: list[dict], moments: list, lam_moi: bool) -> list[dict]:
+    """Thêm màn mở nhanh 3 cảnh công năng trước video mở đầu, đánh dấu đoạn mở đầu để làm khác bản gốc."""
+    segs = [dict(p) for p in plan]
+    if not lam_moi or not segs:
+        return segs
+    segs[0]["kieu"] = "mo_dau"
+    picks = []
+    for m in moments or []:
+        try:
+            i, g = int(m["video"]), float(m["giay"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if 0 <= i < len(infos) and 0.5 <= g <= infos[i]["duration"] - 0.5:
+            picks.append((i, g))
+    if len(picks) < 3:  # không có AI: lấy giữa các đoạn công năng, thiếu thì lấy trong đoạn mở đầu
+        o = segs[0]
+        picks += [(p["video"], (p["start"] + p["end"]) / 2) for p in segs[1:]]
+        picks += [(o["video"], o["start"] + (o["end"] - o["start"]) * f) for f in (0.6, 0.8, 0.4)]
+    seen, first, rest = set(), [], []  # ưu tiên mỗi cảnh một video khác nhau
+    for i, g in picks:
+        (rest if i in seen else first).append((i, g)); seen.add(i)
+    picks = first + rest
+    teaser = []
+    for i, g in picks[:3]:
+        d = infos[i]["duration"]
+        s0 = max(0.0, min(g - 0.35, d - 0.9))
+        teaser.append({"video": i, "start": round(s0, 2), "end": round(s0 + 0.9, 2), "kieu": "teaser",
+                       "mo_ta": "Mở màn nhanh: cảnh công năng nổi bật"})
+    return teaser + segs
+
+
+def render(plan: list[dict], infos: list[dict], s: dict, dest: Path, hook_file: Path | None = None):
     fmt = s.get("bh_khung_hinh", "9:16")
     W, H = editor.FORMATS.get(fmt) or (infos[plan[0]["video"]]["width"], infos[plan[0]["video"]]["height"])
     fit = s.get("bh_lap_khung", "cat_day")
@@ -268,15 +329,28 @@ def render(plan: list[dict], infos: list[dict], s: dict, dest: Path):
         v = editor.video_chain(fmt if editor.FORMATS.get(fmt) else "9:16", fit, W, H)
         v = v.replace("[0:v]", f"[{k}:v]").replace("[bg0]", f"[bg0_{k}]").replace("[fg0]", f"[fg0_{k}]") \
              .replace("[bg]", f"[bg_{k}]").replace("[fg]", f"[fg_{k}]").replace("[base]", f"[b{k}]")
-        chains.append(v + f";[b{k}]fps=30,format=yuv420p[v{k}]")
+        extra, aextra = "", ""
+        if p.get("kieu") == "mo_dau":  # phóng nhẹ, chỉnh màu, nhanh hơn chút: khác hẳn bản gốc
+            zw = int(W * 1.08) // 2 * 2
+            extra = (f"scale={zw}:-2,crop={W}:{H},eq=contrast=1.06:saturation=1.18:brightness=0.02,"
+                     f"setpts=PTS/{SPEED},")
+            aextra = f",atempo={SPEED}"
+        elif p.get("kieu") == "teaser":
+            zw = int(W * 1.15) // 2 * 2
+            extra = f"scale={zw}:-2,crop={W}:{H},eq=contrast=1.08:saturation=1.2,"
+            if hook_file:
+                extra += (f"drawtext=fontfile='{FONT_BOLD}':textfile='{_ff_path(hook_file)}':fontsize={int(W * 0.075)}:"
+                          f"fontcolor=white:borderw={max(3, W // 240)}:bordercolor=black:line_spacing=10:"
+                          f"box=1:boxcolor=0xE8473C@0.92:boxborderw={W // 40}:x=(w-text_w)/2:y=h*0.64-text_h/2,")
+        chains.append(v + f";[b{k}]{extra}fps=30,setsar=1,format=yuv420p[v{k}]")
         if info["has_audio"]:
             chains.append(f"[{k}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                          f"atrim=0:{p['end'] - p['start']:.2f},asetpts=PTS-STARTPTS[a{k}]")
+                          f"atrim=0:{p['end'] - p['start']:.2f},asetpts=PTS-STARTPTS{aextra}[a{k}]")
         else:
-            chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{p['end'] - p['start']:.2f}[a{k}]")
+            chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{seg_len(p):.2f}[a{k}]")
         labels += f"[v{k}][a{k}]"
     chains.append(f"{labels}concat=n={len(plan)}:v=1:a=1[v][a]")
-    total = sum(p["end"] - p["start"] for p in plan)
+    total = sum(seg_len(p) for p in plan)
     tmp = dest.with_name(dest.stem + ".dang_lam.mp4")
     try:
         _run_ffmpeg(args + ["-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
@@ -309,13 +383,14 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
 
     first_by_name = s.get("bh_mo_dau", "tu_dong") == "dau_tien"
     opener = 0
-    key = f"ke_hoach_{'dau' if first_by_name else 'ai'}_{max_len:.0f}.json"
+    key = f"ke_hoach2_{'dau' if first_by_name else 'ai'}_{max_len:.0f}.json"
     plan_file = work / key
-    plan = None
+    plan, hook, moments = None, "", []
     if plan_file.is_file():
         saved = json.loads(plan_file.read_text(encoding="utf-8"))
         if saved.get("files") == [v.name for v in videos]:
             plan, opener, how = saved["doan"], saved["mo_dau"], saved["cach"]
+            hook, moments = saved.get("hook", ""), saved.get("hook_canh", [])
     if plan is None:
         _check_stop()
         JOB.current, JOB.current_pct = "AI đang xem các video và chọn phần công năng", 50.0
@@ -333,6 +408,8 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
             if not plan:
                 raise RuntimeError("AI không chọn được đoạn hợp lệ")
             how = "ai"
+            hook = str(obj.get("hook") or "").strip()[:80]
+            moments = obj.get("hook_canh") if isinstance(obj.get("hook_canh"), list) else []
             JOB.log(f"   AI đã chọn {len(plan)} đoạn")
         except Stopped:
             raise
@@ -342,8 +419,17 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
                           f"Sản phẩm: {name}\nLý do: {e}", s.get("ten_may", ""), key=f"bh_ai_{e}"[:80])
             plan, how = clean_plan(plan_fallback(infos, opener, max_len), infos, max_len), "doan"
         if how == "ai":  # chỉ lưu kết quả AI, lần sau có AI thì chọn lại
-            _write_json(plan_file, {"files": [v.name for v in videos], "mo_dau": opener, "cach": how, "doan": plan})
+            _write_json(plan_file, {"files": [v.name for v in videos], "mo_dau": opener, "cach": how, "doan": plan,
+                                    "hook": hook, "hook_canh": moments})
 
+    lam_moi = bool(s.get("bh_lam_moi", True))
+    hook = (str(s.get("bh_chu_mo_dau") or "").strip() or hook) if lam_moi else ""
+    plan = build_segments(plan, infos, moments, lam_moi)
+    hook_file = None
+    if hook:
+        hook_file = work / "chu_mo_dau.txt"
+        hook_file.write_text(_wrap(hook), encoding="utf-8")
+        JOB.log(f"   Chữ mở màn: {hook}")
     for p in plan:
         x = infos[p["video"]]
         JOB.log(f"   ▸ {x['path'].name[:40]}: giây {p['start']:.1f} → {p['end']:.1f}  {p['mo_ta']}")
@@ -351,13 +437,13 @@ def process_product(name: str, videos: list[Path], s: dict, work_root: Path, out
     dest = out_root / f"{highlight.short_name(name, 40)}_ban_hang{khung.tag({'cat_khung_hinh': s.get('bh_khung_hinh', '9:16'), 'cat_lap_khung': s.get('bh_lap_khung', 'cat_day')})}.mp4"
     _check_stop()
     JOB.current, JOB.current_pct = "Đang dựng video", 0.0
-    render(plan, infos, s, dest)
+    render(plan, infos, s, dest, hook_file)
     thumb = work / "anh.jpg"
-    editor._run([editor.find_bin("ffmpeg"), "-v", "error", "-y", "-ss", "1", "-i", str(dest),
+    editor._run([editor.find_bin("ffmpeg"), "-v", "error", "-y", "-ss", "0.5", "-i", str(dest),
                  "-frames:v", "1", "-vf", "scale=-2:480", "-q:v", "4", str(thumb)])
-    total = sum(p["end"] - p["start"] for p in plan)
+    total = sum(seg_len(p) for p in plan)
     res = {"san_pham": name, "file": str(dest), "thoi_luong": round(total, 1), "cach": how,
-           "doan": [dict(p, ten=infos[p["video"]]["path"].name) for p in plan]}
+           "hook": hook, "doan": [dict(p, ten=infos[p["video"]]["path"].name) for p in plan]}
     _write_json(work / "ket_qua.json", res)
     JOB.log(f"   ✅ {dest.name} ({total:.0f} giây)")
     return res

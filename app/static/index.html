@@ -14,11 +14,39 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
-  header { padding: 18px 24px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--card); }
-  header h1 { font-size: 20px; margin: 0; }
-  header .tag { font-size: 12px; color: var(--muted); margin-left: auto; }
-  main { max-width: 1180px; margin: 0 auto; padding: 20px 16px 140px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  body { display: flex; min-height: 100vh; }
+  .side { width: 232px; flex: none; position: sticky; top: 0; height: 100vh; overflow: auto; background: var(--card); border-right: 1px solid var(--line); padding: 14px 10px 20px; }
+  .brand { display: flex; gap: 10px; align-items: center; font-size: 22px; padding: 4px 8px 14px; }
+  .brand b { display: block; font-size: 15px; } .brand small { display: block; font-size: 11px; color: var(--muted); line-height: 1.3; }
+  .side a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px; color: var(--text); text-decoration: none; margin-bottom: 2px; }
+  .side a i { font-style: normal; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--soft); font-size: 14px; }
+  .side a:hover { background: var(--soft); }
+  .side a.on { background: #ede9fe; color: #5b21b6; font-weight: 600; } .side a.on i { background: #ddd6fe; }
+  @media (prefers-color-scheme: dark) { .side a.on { background: #2e2750; color: #c4b5fd; } .side a.on i { background: #3b3366; } }
+  .grp { font-size: 11px; font-weight: 700; letter-spacing: .06em; color: var(--muted); padding: 14px 10px 6px; }
+  .content { flex: 1; min-width: 0; }
+  main { max-width: 1040px; margin: 0 auto; padding: 22px 22px 140px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  [data-page]:not(.on) { display: none !important; }
+  .presetbar { padding: 10px 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; }
+  .stat:hover { border-color: #a78bfa; }
+  .stat .k { font-size: 13px; color: var(--muted); } .stat .v { font-size: 30px; font-weight: 700; line-height: 1.2; margin: 4px 0; } .stat .s { font-size: 12px; color: var(--muted); }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .card h3 { margin: -18px -18px 12px; padding: 14px 18px; font-size: 15px; border-bottom: 1px solid var(--line); display: flex; align-items: center; }
+  .card h3 .more { margin-left: auto; font-size: 13px; font-weight: 400; color: #6d28d9; cursor: pointer; }
+  .jobrow { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; cursor: pointer; }
+  .jobrow:last-child { border-bottom: 0; } .jobrow .st { color: var(--muted); } .jobrow .st.run { color: #d97706; font-weight: 600; }
+  .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .quick button { text-align: left; white-space: normal; padding: 10px 12px; font-weight: 600; }
+  .quick small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .recent .item { cursor: pointer; } .recent .item small { color: var(--muted); white-space: nowrap; }
+  .bar { left: 232px !important; }
+  body:not(.dung) .bar { display: none; }
+  @media (max-width: 800px) {
+    body { display: block; } .side { width: auto; height: auto; position: static; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px; }
+    .grp, .brand { display: none; } .side a { margin: 0; } .bar { left: 0 !important; }
+  }
   .found, .hint, .item .name { overflow-wrap: anywhere; }
   h2 { flex-wrap: wrap; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
@@ -64,7 +92,7 @@
   .frame span { position: absolute; inset: 0; display: grid; place-items: center; color: #fff6; font-size: 12px; }
   .frame img { position: absolute; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 12px 16px; box-shadow: 0 -4px 20px #0001; }
-  .bar-in { max-width: 1180px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .bar-in { max-width: 1000px; margin: 0 auto; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .prog { flex: 1; min-width: 220px; }
   .track { height: 10px; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
   .track div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
@@ -77,12 +105,51 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>🎬 Tool Edit Video hàng loạt</h1>
-  <span class="tag" id="enc"></span>
-</header>
-<div style="background:var(--card);border-bottom:1px solid var(--line)">
-  <div class="row" style="max-width:1180px;margin:0 auto;padding:10px 16px;flex-wrap:wrap">
+<aside class="side">
+  <div class="brand">🎬 <div><b>Tool Edit Video</b><small id="enc"></small></div></div>
+  <a data-go="tongquan"><i>▦</i>Tổng quan</a>
+  <div class="grp">DỰNG HÀNG LOẠT</div>
+  <a data-go="video"><i>📁</i>Video gốc &amp; khung hình</a>
+  <a data-go="nhac"><i>🎵</i>Nhạc trend</a>
+  <a data-go="logo"><i>🏷</i>Logo</a>
+  <a data-go="chu"><i>🔤</i>Chữ trên video</a>
+  <a data-go="doithu"><i>🔍</i>Học video đối thủ</a>
+  <div class="grp">CÔNG CỤ</div>
+  <a data-go="cat"><i>✂</i>Cắt cảnh hay</a>
+  <a data-go="banhang"><i>🛍</i>Video bán hàng</a>
+  <div class="grp">HỆ THỐNG</div>
+  <a data-go="nhatky"><i>📋</i>Nhật ký</a>
+  <a data-go="caidat"><i>⚙</i>Báo lỗi &amp; cập nhật</a>
+</aside>
+<div class="content">
+<main>
+  <!-- Tổng quan -->
+  <div data-page="tongquan" class="full">
+    <div class="stats" id="tqStats"></div>
+    <div class="two">
+      <section class="card">
+        <h3>Đang làm</h3>
+        <div id="tqJobs"></div>
+      </section>
+      <section class="card">
+        <h3>Bắt đầu nhanh</h3>
+        <div class="quick">
+          <button data-go="video">🎬 Dựng video hàng loạt<small>Ghép nhạc, logo, chữ cho cả thư mục</small></button>
+          <button data-go="cat">✂ Cắt cảnh hay<small>Từ phim dài ra các đoạn 30–60 giây</small></button>
+          <button data-go="banhang">🛍 Ghép video bán hàng<small>Gộp nhiều video một sản phẩm</small></button>
+          <button data-go="doithu">🔍 Học video đối thủ<small>Lấy cách dựng của người khác</small></button>
+        </div>
+        <div class="hint" id="tqAi" style="margin:12px 0 0"></div>
+      </section>
+    </div>
+    <section class="card">
+      <h3>Vừa làm xong <a class="more" data-go="nhatky">Xem nhật ký</a></h3>
+      <div id="tqRecent" class="recent"></div>
+    </section>
+  </div>
+
+  <div data-page="video nhac logo chu doithu" class="card full presetbar">
+    <div class="row" style="flex-wrap:wrap">
     <b>⭐ Mẫu dựng:</b>
     <select id="presetSel" style="width:auto;min-width:200px"></select>
     <button onclick="presetLoad()">Dùng mẫu này</button>
@@ -90,12 +157,11 @@
     <button onclick="presetDel()">Xoá mẫu</button>
     <span class="hint" style="margin:0">Lưu lại cách dựng ưng ý để lần sau bấm 1 cái là dùng.</span>
   </div>
-</div>
+  </div>
 
-<main>
   <!-- 1. Video gốc -->
-  <section class="card">
-    <h2><span class="num">1</span> Video gốc</h2>
+  <section data-page="video" class="card full">
+    <h2>📁 Video gốc</h2>
     <p class="hint">Chọn thư mục chứa các video bạn muốn edit. Tool lấy hết video trong thư mục đó.</p>
     <div class="row">
       <input type="text" data-k="thu_muc_vao" id="inDir" placeholder="Bấm 'Chọn thư mục'">
@@ -109,8 +175,8 @@
   </section>
 
   <!-- 4. Khung hình & xuất -->
-  <section class="card">
-    <h2><span class="num">4</span> Khung hình &amp; nơi lưu</h2>
+  <section data-page="video" class="card full">
+    <h2>🖼 Khung hình &amp; nơi lưu</h2>
     <p class="hint">Video xuất xong sẽ có thêm chữ <b>_edit</b> ở cuối tên.</p>
     <label class="field">Khung hình video xuất</label>
     <select data-k="khung_hinh">
@@ -144,8 +210,8 @@
   </section>
 
   <!-- 2. Nhạc trend -->
-  <section class="card">
-    <h2><span class="num">2</span> Nhạc trend</h2>
+  <section data-page="nhac" class="card full">
+    <h2>🎵 Nhạc trend</h2>
     <p class="hint">Kéo thả tệp nhạc (mp3, m4a, wav…) vào ô dưới. Nhạc tự cắt vừa độ dài từng video, video dài hơn bài nhạc thì nhạc tự lặp lại.</p>
     <label class="switch"><input type="checkbox" data-k="dung_nhac"> Ghép nhạc vào video</label>
     <div class="drop" data-kind="nhac">⬇ Kéo thả nhạc vào đây hoặc bấm để chọn</div>
@@ -168,8 +234,8 @@
   </section>
 
   <!-- 3. Logo -->
-  <section class="card">
-    <h2><span class="num">3</span> Logo</h2>
+  <section data-page="logo" class="card full">
+    <h2>🏷 Logo</h2>
     <p class="hint">Nên dùng logo PNG nền trong suốt. Bấm vào logo để chọn.</p>
     <label class="switch"><input type="checkbox" data-k="dung_logo"> Chèn logo vào video</label>
     <div class="drop" data-kind="logo">⬇ Kéo thả logo vào đây hoặc bấm để chọn</div>
@@ -193,8 +259,8 @@
   </section>
 
   <!-- 5. Chữ -->
-  <section class="card full">
-    <h2><span class="num">5</span> Chữ trên video</h2>
+  <section data-page="chu" class="card full">
+    <h2>🔤 Chữ trên video</h2>
     <p class="hint">Gõ chữ muốn hiện trên video, xuống dòng bằng phím Enter. Gõ <b>{ten_file}</b> để tự điền tên từng video (tiện khi làm hàng loạt).</p>
     <label class="switch"><input type="checkbox" data-k="dung_chu"> Thêm chữ vào video</label>
     <div class="logo-wrap">
@@ -223,8 +289,8 @@
   </section>
 
   <!-- 6. Học đối thủ -->
-  <section class="card full">
-    <h2><span class="num">6</span> Học dựng từ video đối thủ</h2>
+  <section data-page="doithu" class="card full">
+    <h2>🔍 Học dựng từ video đối thủ</h2>
     <p class="hint">Thả video của đối thủ vào đây rồi bấm <b>Phân tích</b>. Tool đo khung hình, nhịp chuyển cảnh, độ to âm thanh và chụp các khung hình để bạn xem họ đặt chữ, logo ở đâu.
       Muốn học kỹ hơn (kiểu chữ, màu, vị trí) thì nhắn Claude: <b>"phân tích video đối thủ"</b>. Claude sẽ xem các khung hình và tạo sẵn một <b>Mẫu dựng</b> giống họ.</p>
     <div class="drop" data-kind="doithu">⬇ Kéo thả video đối thủ vào đây</div>
@@ -233,8 +299,8 @@
   </section>
 
   <!-- 7. Cắt cảnh hay -->
-  <section class="card full">
-    <h2><span class="num">7</span> ✂ Cắt cảnh hay từ video dài</h2>
+  <section data-page="cat" class="card full">
+    <h2>✂ Cắt cảnh hay từ video dài</h2>
     <p class="hint">Chép phim dài (drama, livestream…) vào một thư mục rồi bấm <b>Bắt đầu cắt</b>. Tool tự tìm các cảnh gay cấn và cắt thành từng đoạn ngắn.
       Mỗi đoạn bắt đầu ở đầu câu thoại và kết thúc sau câu chốt, không cắt ngang giữa câu. Các đoạn cắt xong có thể đưa sang mục 1 để ghép nhạc, logo, chữ.</p>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
@@ -296,8 +362,8 @@
   </section>
 
   <!-- 8. Ghép video bán hàng -->
-  <section class="card full">
-    <h2><span class="num">8</span> 🛍 Ghép video bán hàng từ nhiều video sản phẩm</h2>
+  <section data-page="banhang" class="card full">
+    <h2>🛍 Ghép video bán hàng</h2>
     <p class="hint">Gộp nhiều video quay cùng một sản phẩm thành <b>một video bán hàng</b>. Video đầu giữ đủ tình huống (vấn đề → sản phẩm giải quyết),
       các video sau chỉ lấy <b>phần công năng</b> (sản phẩm đang được dùng), đoạn cuối giữ câu kêu gọi mua. Mỗi đoạn giữ tiếng gốc.<br>
       Mỗi sản phẩm để trong <b>một thư mục con</b> (ví dụ <i>video_san_pham\coc_snoopy\</i>) thì tool làm nhiều sản phẩm một lượt. Chỉ có 1 sản phẩm thì bỏ thẳng video vào thư mục.</p>
@@ -332,6 +398,9 @@
             <option value="vien_den">Giữ đủ hình, viền đen</option>
           </select>
         </div>
+        <label class="switch" style="margin-top:12px"><input type="checkbox" data-k="bh_lam_moi"> ✨ Làm mới đoạn mở đầu (tránh giống bản gốc)</label>
+        <div class="hint" style="margin:0 0 6px">Thêm màn mở nhanh 3 cảnh công năng có chữ gây tò mò, rồi phóng nhẹ, chỉnh màu và tăng tốc chút đoạn mở đầu.</div>
+        <input type="text" data-k="bh_chu_mo_dau" placeholder="Chữ mở màn (để trống thì AI tự viết, cùng ngôn ngữ với video)">
         <div class="hint" style="margin-top:6px">AI xem hình từng video để chọn phần công năng (dùng Claude trên máy hoặc khoá API ở mục 7).</div>
       </div>
     </div>
@@ -346,13 +415,13 @@
   </section>
 
   <!-- Nhật ký -->
-  <section class="card full">
+  <section data-page="nhatky" class="card full">
     <h2>📋 Nhật ký chạy <button style="margin-left:auto;font-weight:400" onclick="sendReport()">🆘 Gửi báo lỗi cho chủ tool</button></h2>
     <pre class="log" id="log">Chưa chạy lần nào.</pre>
   </section>
 
   <!-- 7. Kết nối chủ tool -->
-  <section class="card full">
+  <section data-page="caidat" class="card full">
     <details id="connBox">
       <summary style="cursor:pointer;font-weight:600;font-size:16px">⚙️ Báo lỗi &amp; cập nhật (chủ tool cài một lần)</summary>
       <p class="hint" style="margin-top:8px">Khi máy này gặp lỗi, tool tự nhắn về Telegram của chủ tool. Mỗi lần mở, tool tự tải bản sửa mới nhất từ GitHub.</p>
@@ -373,6 +442,7 @@
     </details>
   </section>
 </main>
+</div>
 
 <div class="bar">
   <div class="bar-in">
@@ -727,6 +797,50 @@ async function sendReport() {
   catch (e) { toast(e.message, 1); }
 }
 
+
+// ---------- thanh bên: mỗi mục một trang
+const DUNG = ['video', 'nhac', 'logo', 'chu', 'doithu'];
+function go(page) {
+  if (!document.querySelector(`.side a[data-go="${page}"]`)) page = 'tongquan';
+  $$('[data-page]').forEach(el => el.classList.toggle('on', el.dataset.page.split(' ').includes(page)));
+  $$('.side a').forEach(a => a.classList.toggle('on', a.dataset.go === page));
+  document.body.classList.toggle('dung', DUNG.includes(page));
+  localStorage.trang = page; if (location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
+  window.scrollTo(0, 0);
+  if (page === 'tongquan') tqLoad();
+}
+document.addEventListener('click', e => { const a = e.target.closest('[data-go]'); if (a) { e.preventDefault(); go(a.dataset.go); } });
+go((location.hash || '').slice(1) || localStorage.trang || 'tongquan');
+
+async function tqLoad() {
+  let d; try { d = await api('/api/tong-quan'); } catch { return; }
+  const st = $('#tqStats'); st.innerHTML = '';
+  d.stats.forEach(x => {
+    const c = document.createElement('div'); c.className = 'stat'; c.dataset.go = x.trang;
+    c.innerHTML = '<div class="k"></div><div class="v"></div><div class="s"></div>';
+    c.children[0].textContent = x.ten; c.children[1].textContent = x.so; c.children[2].textContent = x.phu;
+    st.appendChild(c);
+  });
+  const jb = $('#tqJobs'); jb.innerHTML = '';
+  d.jobs.forEach(j => {
+    const r = document.createElement('div'); r.className = 'jobrow'; r.dataset.go = j.trang;
+    const a = document.createElement('span'); a.textContent = j.ten;
+    const b = document.createElement('span'); b.className = 'st' + (j.running ? ' run' : '');
+    b.textContent = j.running ? `Đang chạy ${j.done}/${j.total}` + (j.current ? ' · ' + j.current : '') : (j.total ? `Xong ${j.done - j.failed}/${j.total}` + (j.failed ? `, ${j.failed} lỗi` : '') : 'Chưa chạy');
+    r.append(a, b); jb.appendChild(r);
+  });
+  $('#tqAi').textContent = d.ai;
+  const rc = $('#tqRecent'); rc.innerHTML = '';
+  if (!d.recent.length) rc.innerHTML = '<div class="empty">Chưa có video nào.</div>';
+  d.recent.forEach(f => {
+    const r = document.createElement('div'); r.className = 'item'; r.title = 'Bấm để mở thư mục';
+    const n = document.createElement('span'); n.className = 'name'; n.textContent = f.ten;
+    const k = document.createElement('small'); k.textContent = f.loai + ' · ' + f.luc;
+    r.append(n, k); r.onclick = () => openDir(f.thu_muc); rc.appendChild(r);
+  });
+  if (d.jobs.some(j => j.running) && localStorage.trang === 'tongquan') { clearTimeout(tqLoad._t); tqLoad._t = setTimeout(tqLoad, 3000); }
+}
+
 // ---------- khởi động
 (async () => {
   try {
@@ -734,10 +848,10 @@ async function sendReport() {
     S = st.settings; FILES = { nhac: st.nhac, logo: st.logo, doithu: st.doithu }; FONTS = st.fonts; renderFonts();
     PRESETS = st.presets; renderPresets();
     $('#tenMay').placeholder = st.hostname;
-    $('#enc').textContent += '  ·  bản ' + st.version;
     showConn(await api('/api/connect'));
     $('#enc').textContent = st.encoder === 'h264_nvenc' ? '⚡ Xuất bằng card NVIDIA' : (st.encoder === 'libx264' ? 'Xuất bằng CPU' : '⚠ ' + st.encoder);
-    fill(); scan();
+    $('#enc').textContent = 'Bản ' + st.version + ' · ' + $('#enc').textContent;
+    fill(); scan(); if (localStorage.trang === 'tongquan') tqLoad();
     const p = await api('/api/progress'); if (p.running) startPolling(); else if (p.logs.length) poll();
   } catch (e) { toast('Không kết nối được tool: ' + e.message, 1); }
 })();

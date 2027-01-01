@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 import os
 import shutil
 import subprocess
@@ -159,6 +160,58 @@ def state():
             "fonts": font_choices(), "doithu": _names("doithu"),
             "presets": doithu.list_presets(PRESET_DIR), "encoder": enc,
             "version": baoloi.version(), "hostname": baoloi.machine()}
+
+
+@app.get("/api/tong-quan")
+def tong_quan():
+    """Số liệu cho trang Tổng quan."""
+    s = load_settings()
+    ex = editor.VIDEO_EXT
+
+    def vids(folder):
+        try:
+            return editor.list_files(folder, ex, skip_output=False) if folder and Path(folder).is_dir() else []
+        except OSError:
+            return []
+
+    goc, xuat = vids(s["thu_muc_vao"]), vids(s["thu_muc_ra"])
+    cat = [f for f in Path(s["cat_thu_muc_ra"]).rglob("*.mp4")] if Path(s["cat_thu_muc_ra"]).is_dir() else []
+    bh = vids(s["bh_thu_muc_ra"])
+    dai = vids(s["cat_thu_muc_vao"])
+    sp = banhang.products(s["bh_thu_muc_vao"])
+    today = time.strftime("%Y-%m-%d")
+
+    def hom_nay(fs):
+        return sum(1 for f in fs if time.strftime("%Y-%m-%d", time.localtime(f.stat().st_mtime)) == today)
+
+    stats = [
+        {"ten": "Video gốc chờ dựng", "so": len(goc), "phu": "trong thư mục video gốc", "trang": "video"},
+        {"ten": "Video đã xuất", "so": len(xuat), "phu": f"hôm nay: {hom_nay(xuat)}", "trang": "video"},
+        {"ten": "Cảnh hay đã cắt", "so": len(cat), "phu": f"từ {len(dai)} video dài · hôm nay: {hom_nay(cat)}", "trang": "cat"},
+        {"ten": "Video bán hàng", "so": len(bh), "phu": f"{len(sp)} sản phẩm đang chờ", "trang": "banhang"},
+    ]
+    jobs = []
+    for ten, job, trang in (("Dựng video hàng loạt", editor.JOB, "video"), ("Cắt cảnh hay", highlight.JOB, "cat"),
+                            ("Ghép video bán hàng", banhang.JOB, "banhang")):
+        snap = job.snapshot()
+        jobs.append({"ten": ten, "trang": trang, **{k: snap.get(k) for k in ("running", "done", "total", "failed", "current")}})
+    recent = []
+    for loai, fs, folder in (("Đã xuất", xuat, None), ("Cảnh cắt", cat, None), ("Bán hàng", bh, None)):
+        for f in fs:
+            try:
+                recent.append((f.stat().st_mtime, loai, f))
+            except OSError:
+                pass
+    recent.sort(reverse=True)
+    if highlight._claude_bin():
+        ai = "🤖 AI: dùng Claude cài trên máy này" + (" (có khoá API dự phòng)" if highlight.ai_key() else "")
+    elif highlight.ai_key():
+        ai = "🤖 AI: dùng khoá API"
+    else:
+        ai = "⚠ Máy này chưa có AI: cắt cảnh và ghép bán hàng sẽ chạy kiểu đoán. Nhập khoá API ở mục Cắt cảnh hay."
+    return {"stats": stats, "jobs": jobs, "ai": ai,
+            "recent": [{"ten": f.name, "loai": loai, "thu_muc": str(f.parent),
+                        "luc": time.strftime("%H:%M %d/%m", time.localtime(m))} for m, loai, f in recent[:10]]}
 
 
 # ---------------------------------------------------------------- mục 7: cắt cảnh hay
