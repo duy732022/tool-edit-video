@@ -22,15 +22,30 @@ class Stopped(Exception):
     pass
 
 
-def parse_links(text: str) -> list[str]:
-    out = []
+VIDEO_RE = re.compile(r"/reel/\d|/videos/(?:[^/?]+/)?\d|/watch|/share/[vr]/|fb\.watch/|story_fbid|/posts/")
+CHANNEL_MSG = ("Đây là link KÊNH, tool không tự đọc được danh sách video của kênh (Facebook bắt đăng nhập). "
+               "Hãy mở kênh đó trên Chrome, kéo xuống cho hiện hết video, bấm nút \"📋 Lấy link video\" trên thanh dấu trang "
+               "rồi dán các link video vào đây.")
+
+
+def is_channel(u: str) -> bool:
+    """Link trang/kênh Facebook (không phải link một video)."""
+    return "facebook.com" in u and not VIDEO_RE.search(u)
+
+
+def parse_links(text: str) -> tuple[list[str], list[str]]:
+    """Trả về (link video, link kênh bị bỏ qua)."""
+    vids, chans = [], []
     for u in LINK_RE.findall(text or ""):
         u = u.rstrip(".,;)")
-        if "facebook.com/watch" not in u and "v=" not in u:
+        if is_channel(u):
+            chans.append(u)
+            continue
+        if not any(h in u for h in ("/watch", "v=", "story_fbid")):
             u = u.split("?")[0]
-        if u not in out:
-            out.append(u)
-    return out
+        if u not in vids:
+            vids.append(u)
+    return vids, chans
 
 
 def safe_name(name: str) -> str:
@@ -57,7 +72,7 @@ def _download(url: str, folder: Path, archive: Path, idx: int) -> Path | None:
         "format": "bv*+ba/b", "merge_output_format": "mp4", "quiet": True, "no_warnings": True,
         "outtmpl": str(folder / f"{idx:03d}_%(id)s.%(ext)s"), "download_archive": str(archive),
         "ffmpeg_location": str(Path(editor.find_bin("ffmpeg")).parent), "progress_hooks": [hook],
-        "retries": 3, "noplaylist": True, "noprogress": True,
+        "retries": 3, "noplaylist": True, "noprogress": True, "color": "no_color",
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
@@ -88,7 +103,8 @@ def _worker(links: list[str], s: dict, root: Path, size: int, ghep: bool, bh_wor
                 JOB.failed += 1
                 msg = str(e).replace("ERROR: ", "")[:200]
                 JOB.log(f"[{i}/{len(links)}] LỖI {url}: {msg}")
-                JOB.errors.append((url, traceback.format_exc()))
+                if not any(k in msg for k in ("Unsupported URL", "login", "private", "not available", "removed")):
+                    JOB.errors.append((url, traceback.format_exc()))
             JOB.done += 1
 
         # chia nhóm: các video chưa có nhóm, theo thứ tự tải, mỗi nhóm `size` video
@@ -133,13 +149,17 @@ def start(s: dict, bh_work: Path):
     with JOB.lock:
         if JOB.running:
             raise RuntimeError("Đang tải rồi. Chờ xong hoặc bấm Dừng.")
-        links = parse_links(s.get("tai_link", ""))
+        links, chans = parse_links(s.get("tai_link", ""))
+        if not links and chans:
+            raise RuntimeError(CHANNEL_MSG)
         if not links:
             raise RuntimeError("Chưa có link nào. Dán link video hoặc reels vào ô, mỗi dòng một link.")
         root = Path(s["bh_thu_muc_vao"]) / safe_name(s.get("tai_ten_kenh", ""))
         size = max(2, min(8, int(s.get("tai_moi_nhom", 4) or 4)))
         JOB.reset()
         JOB.running, JOB.total, JOB.output_dir = True, len(links), str(root)
+        if chans:
+            JOB.log(f"Bỏ qua {len(chans)} link kênh (không phải link video): {chans[0]}")
     threading.Thread(target=_worker, args=(links, dict(s), root, size, bool(s.get("tai_ghep_luon", True)), bh_work),
                      daemon=True).start()
 

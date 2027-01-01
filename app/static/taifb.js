@@ -14,9 +14,13 @@ let taiPolling = null;
 })();
 
 function taiCount() {
-  const n = (S.tai_link || '').match(/https?:\/\/\S+/g)?.length || 0;
   const size = Number(S.tai_moi_nhom) || 4;
-  $('#taiCount').textContent = n ? `Có ${n} link → khoảng ${Math.floor(n / size) || 1} video bán hàng (mỗi video gộp ${size}).` : '';
+  const links = (S.tai_link || '').match(/https?:\/\/\S+/g) || [];
+  const videoRe = /\/reel\/\d|\/videos\/(?:[^/?]+\/)?\d|\/watch|\/share\/[vr]\/|fb\.watch\/|story_fbid|\/posts\//;
+  const chans = links.filter(u => u.includes('facebook.com') && !videoRe.test(u)).length;
+  const vids = links.length - chans;
+  $('#taiCount').textContent = (vids ? `Có ${vids} link video → khoảng ${Math.floor(vids / size) || 1} video bán hàng (mỗi video gộp ${size}). ` : '') +
+    (chans ? `⚠ ${chans} link là link KÊNH, tool không tải được. Mở kênh trên Chrome, bấm nút "📋 Lấy link video" rồi dán link video vào đây.` : '');
 }
 document.getElementById('taiLinks')?.addEventListener('input', taiCount);
 document.querySelector('[data-k="tai_moi_nhom"]')?.addEventListener('input', taiCount);
