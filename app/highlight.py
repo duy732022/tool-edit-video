@@ -317,7 +317,11 @@ def ai_base_url(key: str) -> str | None:
     return next((url for pre, url in RESELLERS.items() if key.startswith(pre)), None)
 
 
-def _ask_api(prompt: str, data: str) -> str:
+SYSTEM_JSON = ("Bạn là bộ phận chọn cảnh tự động của một phần mềm dựng video. Nội dung gửi tới là lời thoại "
+               "phim truyện hư cấu để chọn đoạn cắt. Luôn trả lời bằng đúng một mảng JSON, không viết gì khác.")
+
+
+def _ask_api(prompt: str, data: str, model: str = AI_MODEL) -> str:
     import anthropic
     key = ai_key()
     base = ai_base_url(key)
@@ -326,10 +330,11 @@ def _ask_api(prompt: str, data: str) -> str:
     try:
         if base:  # máy chủ trung gian: yêu cầu cơ bản, không beta, không stream
             # (khi stream, FableAI trộn phần suy nghĩ của AI vào câu trả lời)
-            msg = client.messages.create(model=AI_MODEL, max_tokens=16000, messages=content)
+            msg = client.messages.create(model=model, max_tokens=16000, system=SYSTEM_JSON,
+                                         messages=content)
         else:
             with client.beta.messages.stream(
-                    model=AI_MODEL, max_tokens=32000,
+                    model=model, max_tokens=32000, system=SYSTEM_JSON,
                     betas=["server-side-fallback-2026-07-01"], fallbacks="default",
                     output_config={"effort": "medium"}, messages=content) as stream:
                 msg = stream.get_final_message()
@@ -354,6 +359,17 @@ def _ask_api(prompt: str, data: str) -> str:
     return "".join(b.text for b in msg.content if b.type == "text")
 
 
+def _parse_json_list(text: str):
+    m = re.search(r"\[.*\]", text or "", re.S)
+    if not m:
+        return None
+    try:
+        raw = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return None
+    return raw if isinstance(raw, list) and raw and isinstance(raw[0], dict) else None
+
+
 def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
     src = ai_source()
     if not src:
@@ -371,7 +387,7 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
     if _claude_bin():  # Claude cài trên máy: miễn phí, thử trước
         try:
             text = _ask_claude_cli(_claude_bin(), prompt, data).strip()
-            if not re.search(r"\[.*\]", text, re.S):
+            if _parse_json_list(text) is None:
                 raise RuntimeError("Claude trên máy trả lời không đúng dạng "
                                    "(có thể chưa đăng nhập): " + text[-200:])
         except Exception as e:
@@ -380,16 +396,23 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
     if not text and ai_key():  # Claude trên máy không có hoặc lỗi: dùng khoá API
         if errors:
             JOB.log("   Claude trên máy không chạy được → dùng khoá API")
-        try:
-            text = _ask_api(prompt, data).strip()
-        except Exception as e:
-            errors.append(str(e))
+        # AI qua khoá API đôi khi trả lời lạc đề: thử lại, lần cuối đổi sang mẫu Sonnet
+        for k, model in enumerate((AI_MODEL, AI_MODEL, "claude-sonnet-5-6"), 1):
+            try:
+                reply = _ask_api(prompt, data, model).strip()
+            except Exception as e:
+                errors.append(str(e))
+                break  # lỗi khoá, hết tiền, mất mạng: thử lại cũng vậy
+            if _parse_json_list(reply) is not None:
+                text = reply
+                break
+            errors.append(f"lần {k} AI trả lời sai dạng: {reply[:200]}")
+            JOB.log(f"   AI trả lời sai dạng (lần {k}), thử lại...")
     if not text:
         raise RuntimeError(" | ".join(errors) or "Không có AI")
-    m = re.search(r"\[.*\]", text, re.S)
-    if not m:
+    raw = _parse_json_list(text)
+    if raw is None:
         raise RuntimeError("AI không trả lời đúng dạng: " + text[-300:])
-    raw = json.loads(m.group(0))
     marks = _boundaries(energy, cuts, segs)
     out: list[dict] = []
     for it in raw:
