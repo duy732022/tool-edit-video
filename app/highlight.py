@@ -324,10 +324,9 @@ def _ask_api(prompt: str, data: str) -> str:
     client = anthropic.Anthropic(api_key=key, base_url=base, timeout=900, max_retries=3)
     content = [{"role": "user", "content": prompt + "\n\n" + data}]
     try:
-        if base:  # máy chủ trung gian: gửi yêu cầu cơ bản nhất, không dùng tính năng beta
-            with client.messages.stream(model=AI_MODEL, max_tokens=32000,
-                                        messages=content) as stream:
-                msg = stream.get_final_message()
+        if base:  # máy chủ trung gian: yêu cầu cơ bản, không beta, không stream
+            # (khi stream, FableAI trộn phần suy nghĩ của AI vào câu trả lời)
+            msg = client.messages.create(model=AI_MODEL, max_tokens=16000, messages=content)
         else:
             with client.beta.messages.stream(
                     model=AI_MODEL, max_tokens=32000,
