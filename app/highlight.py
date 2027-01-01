@@ -282,6 +282,12 @@ def _claude_bin() -> str | None:
 
 
 AI_MODEL = "claude-opus-5-6"
+# AI thử lần lượt: máy chủ bận hoặc trả lời sai thì thử lại, lần cuối đổi sang Sonnet
+AI_TRIES = (AI_MODEL, AI_MODEL, "claude-sonnet-5-6")
+
+
+class AiBusy(RuntimeError):
+    """Lỗi tạm thời (máy chủ AI bận, quá tải, mạng chập chờn): thử lại được."""
 
 
 def ai_key() -> str:
@@ -343,17 +349,19 @@ def _ask_api(prompt: str, data: str, model: str = AI_MODEL) -> str:
     except anthropic.PermissionDeniedError:
         raise RuntimeError("Khoá API không có quyền dùng AI")
     except anthropic.RateLimitError:
-        raise RuntimeError("AI đang quá tải hoặc tài khoản chạm hạn mức, thử lại sau")
+        raise AiBusy("AI đang quá tải hoặc tài khoản chạm hạn mức")
     except anthropic.BadRequestError as e:
         if "credit" in str(e).lower():
             raise RuntimeError("Tài khoản API hết tiền, cần nạp thêm")
         raise RuntimeError(f"AI từ chối yêu cầu: {e.message}")
     except anthropic.APIConnectionError:
-        raise RuntimeError("Không kết nối được tới AI, kiểm tra mạng")
+        raise AiBusy("Không kết nối được tới AI, kiểm tra mạng")
     except anthropic.APIStatusError as e:
         if e.status_code == 402:
             raise RuntimeError("Tài khoản API hết tiền, cần nạp thêm mã credit")
-        raise RuntimeError(f"Máy chủ AI lỗi ({e.status_code}), thử lại sau")
+        if e.status_code >= 500 or e.status_code == 429:
+            raise AiBusy(f"Máy chủ AI đang bận ({e.status_code})")
+        raise RuntimeError(f"Máy chủ AI lỗi ({e.status_code}): {str(e)[:200]}")
     if msg.stop_reason == "refusal":
         raise RuntimeError("AI từ chối xử lý nội dung phim này")
     return "".join(b.text for b in msg.content if b.type == "text")
@@ -397,12 +405,17 @@ def pick_ai(energy, cuts, segs, total, lo, hi, n) -> list[dict]:
         if errors:
             JOB.log("   Claude trên máy không chạy được → dùng khoá API")
         # AI qua khoá API đôi khi trả lời lạc đề: thử lại, lần cuối đổi sang mẫu Sonnet
-        for k, model in enumerate((AI_MODEL, AI_MODEL, "claude-sonnet-5-6"), 1):
+        for k, model in enumerate(AI_TRIES, 1):
             try:
                 reply = _ask_api(prompt, data, model).strip()
+            except AiBusy as e:
+                errors.append(f"lần {k}: {e}")
+                JOB.log(f"   {e} (lần {k}), đợi rồi thử lại...")
+                time.sleep(15 * k)
+                continue
             except Exception as e:
                 errors.append(str(e))
-                break  # lỗi khoá, hết tiền, mất mạng: thử lại cũng vậy
+                break  # khoá sai, hết tiền: thử lại cũng vậy
             if _parse_json_list(reply) is not None:
                 text = reply
                 break

@@ -295,6 +295,56 @@
     <div id="cutResults" style="margin-top:12px"></div>
   </section>
 
+  <!-- 8. Ghép video bán hàng -->
+  <section class="card full">
+    <h2><span class="num">8</span> 🛍 Ghép video bán hàng từ nhiều video sản phẩm</h2>
+    <p class="hint">Gộp nhiều video quay cùng một sản phẩm thành <b>một video bán hàng</b>. Video đầu giữ đủ tình huống (vấn đề → sản phẩm giải quyết),
+      các video sau chỉ lấy <b>phần công năng</b> (sản phẩm đang được dùng), đoạn cuối giữ câu kêu gọi mua. Mỗi đoạn giữ tiếng gốc.<br>
+      Mỗi sản phẩm để trong <b>một thư mục con</b> (ví dụ <i>video_san_pham\coc_snoopy\</i>) thì tool làm nhiều sản phẩm một lượt. Chỉ có 1 sản phẩm thì bỏ thẳng video vào thư mục.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+      <div>
+        <label class="field" style="margin-top:0">Thư mục chứa video sản phẩm</label>
+        <div class="row"><input type="text" data-k="bh_thu_muc_vao"><button onclick="bhPick('bh_thu_muc_vao')">📁 Chọn</button></div>
+        <div class="found" id="bhFound"></div>
+        <label class="field">Thư mục lưu video bán hàng</label>
+        <div class="row"><input type="text" data-k="bh_thu_muc_ra"><button onclick="bhPick('bh_thu_muc_ra')">📁 Chọn</button></div>
+      </div>
+      <div>
+        <label class="field" style="margin-top:0">Video mở đầu</label>
+        <select data-k="bh_mo_dau">
+          <option value="tu_dong">AI tự chọn video có đủ tình huống nhất</option>
+          <option value="dau_tien">Video đầu tiên theo tên tệp (đặt tên 01_..., 02_... để tự xếp)</option>
+        </select>
+        <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap">
+          <span>Dài tối đa <input type="number" min="10" max="180" data-k="bh_do_dai"> giây</span>
+        </div>
+        <label class="field">Khung hình</label>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <select data-k="bh_khung_hinh" style="flex:1;min-width:150px">
+            <option value="9:16">Dọc 9:16 (TikTok, Shorts, Reels)</option>
+            <option value="16:9">Ngang 16:9</option>
+            <option value="1:1">Vuông 1:1</option>
+            <option value="4:5">4:5 (Facebook, Instagram)</option>
+          </select>
+          <select data-k="bh_lap_khung" style="flex:1.4;min-width:190px">
+            <option value="cat_day">Kín màn hình, lấy phần giữa</option>
+            <option value="lam_mo">Giữ đủ hình, nền mờ phía sau</option>
+            <option value="vien_den">Giữ đủ hình, viền đen</option>
+          </select>
+        </div>
+        <div class="hint" style="margin-top:6px">AI xem hình từng video để chọn phần công năng (dùng Claude trên máy hoặc khoá API ở mục 7).</div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:14px;flex-wrap:wrap">
+      <button class="primary" id="bhRun" onclick="bhRun()">🛍 Ghép video bán hàng</button>
+      <button id="bhStop" onclick="bhStop()" disabled>■ Dừng</button>
+      <button onclick="openDir(S.bh_thu_muc_ra)">📂 Mở thư mục video bán hàng</button>
+      <div class="prog"><div class="track"><div id="bhAll"></div></div><div class="track small"><div id="bhCur"></div></div><div class="status" id="bhStatus">Sẵn sàng.</div></div>
+    </div>
+    <pre class="log" id="bhLog" style="max-height:160px;display:none"></pre>
+    <div id="bhResults" style="margin-top:12px"></div>
+  </section>
+
   <!-- Nhật ký -->
   <section class="card full">
     <h2>📋 Nhật ký chạy <button style="margin-left:auto;font-weight:400" onclick="sendReport()">🆘 Gửi báo lỗi cho chủ tool</button></h2>
@@ -693,5 +743,6 @@ async function sendReport() {
 })();
 </script>
 <script src="/static/cat.js"></script>
+<script src="/static/banhang.js"></script>
 </body>
 </html>

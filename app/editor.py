@@ -79,6 +79,13 @@ DEFAULTS = {
     "cat_xoa_am_thanh": True,
     "cat_khung_hinh": "9:16",        # giống video mẫu: dọc, kín màn hình
     "cat_lap_khung": "bam_mat",      # bam_mat | cat_day | lam_mo | vien_den
+    # mục 8: ghép video bán hàng
+    "bh_thu_muc_vao": "",
+    "bh_thu_muc_ra": "",
+    "bh_do_dai": 35,
+    "bh_mo_dau": "tu_dong",          # tu_dong (AI chọn) | dau_tien (video đầu theo tên tệp)
+    "bh_khung_hinh": "9:16",
+    "bh_lap_khung": "cat_day",
 }
 
 
