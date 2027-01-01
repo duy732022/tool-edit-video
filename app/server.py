@@ -60,6 +60,7 @@ for d in (*DIRS.values(), ROOT / "video_goc", ROOT / "video_xuat", PRESET_DIR, A
     d.mkdir(exist_ok=True)
 
 app = FastAPI(title="Tool edit video")
+RUN_VERSION = baoloi.version()  # bản code đang chạy thật (version.txt có thể đã đổi sau khi cập nhật)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -124,9 +125,21 @@ def _names(kind: str) -> list[str]:
     return [p.name for p in editor.list_files(DIRS[kind], EXTS[kind])]
 
 
+NO_CACHE = {"Cache-Control": "no-cache, no-store, must-revalidate"}
+
+
+@app.middleware("http")
+async def _no_cache_static(request, call_next):
+    """Trình duyệt luôn lấy giao diện mới nhất, không dùng bản cũ đã lưu sau khi tool cập nhật."""
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers.update(NO_CACHE)
+    return resp
+
+
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    return FileResponse(STATIC / "index.html", headers=NO_CACHE)
 
 
 @app.get("/api/state")
@@ -201,7 +214,7 @@ def _conn_info() -> dict:
     c = baoloi.load_conf()
     return {"has_token": bool(c.get("telegram_token")), "has_chat": bool(c.get("telegram_chat_id")),
             "github_repo": c.get("github_repo", ""), "version": baoloi.version(),
-            "has_ai_key": bool(c.get("anthropic_api_key"))}
+            "has_ai_key": bool(c.get("anthropic_api_key")), "ban_dang_chay": RUN_VERSION}
 
 
 @app.get("/api/connect")
