@@ -306,16 +306,34 @@ def _ask_claude_cli(exe: str, prompt: str, data: str) -> str:
     return res.stdout
 
 
+# Khoá của bên bán lại FableAI (sk-ant-fai-...) phải gửi tới máy chủ của họ, không phải Anthropic.
+RESELLERS = {"sk-ant-fai-": "https://api.fableaiapi.com"}
+
+
+def ai_base_url(key: str) -> str | None:
+    custom = str(baoloi.load_conf().get("anthropic_base_url") or "").strip().rstrip("/")
+    if custom:
+        return custom
+    return next((url for pre, url in RESELLERS.items() if key.startswith(pre)), None)
+
+
 def _ask_api(prompt: str, data: str) -> str:
     import anthropic
-    client = anthropic.Anthropic(api_key=ai_key(), timeout=900, max_retries=3)
+    key = ai_key()
+    base = ai_base_url(key)
+    client = anthropic.Anthropic(api_key=key, base_url=base, timeout=900, max_retries=3)
+    content = [{"role": "user", "content": prompt + "\n\n" + data}]
     try:
-        with client.beta.messages.stream(
-                model=AI_MODEL, max_tokens=32000,
-                betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-                output_config={"effort": "medium"},
-                messages=[{"role": "user", "content": prompt + "\n\n" + data}]) as stream:
-            msg = stream.get_final_message()
+        if base:  # máy chủ trung gian: gửi yêu cầu cơ bản nhất, không dùng tính năng beta
+            with client.messages.stream(model=AI_MODEL, max_tokens=32000,
+                                        messages=content) as stream:
+                msg = stream.get_final_message()
+        else:
+            with client.beta.messages.stream(
+                    model=AI_MODEL, max_tokens=32000,
+                    betas=["server-side-fallback-2026-07-01"], fallbacks="default",
+                    output_config={"effort": "medium"}, messages=content) as stream:
+                msg = stream.get_final_message()
     except anthropic.AuthenticationError:
         raise RuntimeError("Khoá API sai hoặc đã bị xoá")
     except anthropic.PermissionDeniedError:
@@ -329,6 +347,8 @@ def _ask_api(prompt: str, data: str) -> str:
     except anthropic.APIConnectionError:
         raise RuntimeError("Không kết nối được tới AI, kiểm tra mạng")
     except anthropic.APIStatusError as e:
+        if e.status_code == 402:
+            raise RuntimeError("Tài khoản API hết tiền, cần nạp thêm mã credit")
         raise RuntimeError(f"Máy chủ AI lỗi ({e.status_code}), thử lại sau")
     if msg.stop_reason == "refusal":
         raise RuntimeError("AI từ chối xử lý nội dung phim này")

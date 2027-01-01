@@ -111,7 +111,7 @@ async function cutAiCheck() {
 
 async function cutSaveKey(remove) {
   const k = remove ? '' : $('#cutKey').value.trim();
-  if (!remove && !k.startsWith('sk-ant-')) return toast('Khoá API phải bắt đầu bằng sk-ant-');
+  if (!remove && !k.startsWith('sk-ant-')) return toast('Khoá API phải bắt đầu bằng sk-ant-. Mã dạng TVN100-... là mã nạp credit, phải nhập trên trang fableaiapi.com để đổi lấy khoá.');
   try {
     await post('/api/connect', { anthropic_api_key: k });
     $('#cutKey').value = '';
