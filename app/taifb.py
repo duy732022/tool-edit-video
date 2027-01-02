@@ -53,6 +53,32 @@ def safe_name(name: str) -> str:
     return re.sub(r"\s+", "_", name)[:40] or time.strftime("kenh_%d-%m")
 
 
+ID_RE = re.compile(r"/reel/(\d+)|[?&]v=(\d+)|/videos/(?:[^/?]+/)?(\d{6,})")
+
+
+def video_id(url: str) -> str:
+    m = ID_RE.search(url)
+    return next((g for g in m.groups() if g), "") if m else ""
+
+
+def known_ids(base: Path) -> set[str]:
+    """Mã các video đã tải về trước đây, ở mọi kênh trong thư mục video sản phẩm
+    (đọc danh sách đã tải và tên tệp 001_<mã>.mp4), để không tải trùng."""
+    ids: set[str] = set()
+    if not base.is_dir():
+        return ids
+    for f in base.rglob("_da_tai.txt"):
+        try:
+            ids.update(line.split()[-1] for line in f.read_text(encoding="utf-8").splitlines() if line.strip())
+        except OSError:
+            pass
+    for f in base.rglob("*.mp4"):
+        m = re.match(r"\d{3}_(\d{6,})$", f.stem)
+        if m:
+            ids.add(m.group(1))
+    return ids
+
+
 def _download(url: str, folder: Path, archive: Path, idx: int) -> Path | None:
     import yt_dlp
 
@@ -87,12 +113,21 @@ def _worker(links: list[str], s: dict, root: Path, size: int, ghep: bool, bh_wor
         root.mkdir(parents=True, exist_ok=True)
         archive = root / "_da_tai.txt"
         start_idx = len(list(root.rglob("*.mp4")))
+        had = known_ids(root.parent)
         for i, url in enumerate(links, 1):
             if JOB.stop:
                 break
+            vid = video_id(url)
+            if vid and vid in had:
+                JOB.log(f"[{i}/{len(links)}] bỏ qua, video này đã tải trước đây")
+                JOB.skipped += 1
+                JOB.done += 1
+                continue
             JOB.current, JOB.current_pct = f"Tải video {i}/{len(links)}", 0.0
             try:
                 p = _download(url, root, archive, start_idx + i)
+                if vid:
+                    had.add(vid)
                 JOB.log(f"[{i}/{len(links)}] " + (f"✅ {p.name}" if p else f"bỏ qua, đã tải trước đây: {url}"))
                 if not p:
                     JOB.skipped += 1
@@ -136,8 +171,11 @@ def _worker(links: list[str], s: dict, root: Path, size: int, ghep: bool, bh_wor
             banhang.start(s2, bh_work)
     finally:
         JOB.running, JOB.current, JOB.current_pct = False, "", 0.0
-        JOB.log(f"Kết thúc tải: {JOB.done - JOB.failed - JOB.skipped} video mới, "
-                f"{JOB.skipped} đã có, {JOB.failed} lỗi.")
+        new = JOB.done - JOB.failed - JOB.skipped
+        JOB.log(f"Kết thúc tải: {new} video mới, {JOB.skipped} video đã có từ trước (không tải lại), {JOB.failed} lỗi.")
+        if JOB.skipped and not new:
+            JOB.log("Tất cả video lần này đều đã tải rồi. Bấm lại nút \"⬇ Tải kênh này\" trên Facebook: "
+                    "nút giờ tự bỏ qua video đã lấy và chỉ lấy video mới.")
         if JOB.errors:
             url, detail = JOB.errors[0]
             baoloi.report("Lỗi khi tải video", f"Link: {url}\n\n{detail[-2500:]}", s.get("ten_may", ""),

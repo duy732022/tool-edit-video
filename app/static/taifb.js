@@ -6,15 +6,23 @@ let taiPolling = null;
 // Hàm này được chép nguyên vào dấu trang nên không được dùng biến nào bên ngoài.
 function fbGrab(tool) {
   if (window.__tvTai) return;
-  const want = parseInt(prompt('Tải bao nhiêu video của kênh này? (ví dụ 20, 30, 40)', '30'), 10);
+  // Nhớ video đã lấy của từng kênh (lưu ngay trong Chrome) để lần sau chỉ lấy video MỚI
+  const u = new URL(location.href);
+  const seg = u.pathname.split('/').filter(Boolean);
+  const chan = u.searchParams.get('id') || (seg[0] === 'people' ? seg[2] || seg[1] : seg[0]) || 'kenh';
+  const key = 'tvDaLay:' + chan;
+  let seen = new Set();
+  try { seen = new Set(JSON.parse(localStorage.getItem(key) || '[]')); } catch (e) {}
+  const want = parseInt(prompt((seen.size ? 'Kênh này bạn đã lấy ' + seen.size + ' video rồi, lần này nút chỉ lấy video MỚI.\n' : '') +
+    'Tải bao nhiêu video mới của kênh này? (ví dụ 20, 30, 40)', '30'), 10);
   if (!want || want < 1) return;
   window.__tvTai = 1;
   const rules = [[/\/reel\/(\d+)/, m => 'https://www.facebook.com/reel/' + m[1] + '/'],
                  [/\/videos\/(?:[^/?#]+\/)?(\d{6,})/, m => 'https://www.facebook.com/watch/?v=' + m[1]],
                  [/\/watch\/?\?v=(\d+)/, m => 'https://www.facebook.com/watch/?v=' + m[1]]];
-  const found = new Map();
+  const found = new Map(), old = new Set();
   const grab = () => document.querySelectorAll('a[href]').forEach(a => {
-    for (const [r, f] of rules) { const m = a.href.match(r); if (m) { if (!found.has(m[1])) found.set(m[1], f(m)); break; } }
+    for (const [r, f] of rules) { const m = a.href.match(r); if (m) { if (seen.has(m[1])) old.add(m[1]); else if (!found.has(m[1])) found.set(m[1], f(m)); break; } }
   });
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483647;background:#e8473c;color:#fff;padding:14px 18px;' +
@@ -23,14 +31,16 @@ function fbGrab(tool) {
   let still = 0, last = -1, turns = 0, timer = 0;
   const finish = () => {
     clearInterval(timer);
-    const links = [...found.values()].slice(0, want);
-    if (!links.length) { box.remove(); window.__tvTai = 0; alert('Chưa thấy video nào. Mở trang Reels hoặc Video của kênh rồi bấm lại.'); return; }
+    const ids = [...found.keys()].slice(0, want), links = ids.map(i => found.get(i));
+    if (!links.length) { box.remove(); window.__tvTai = 0; alert(old.size ? 'Kênh này không còn video mới: ' + old.size + ' video đang hiện bạn đều đã lấy rồi.' : 'Chưa thấy video nào. Mở trang Reels hoặc Video của kênh rồi bấm lại.'); return; }
     const ten = ((document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*[|\-–]\s*Facebook.*$/i, '').trim()
       || (document.querySelector('h1') || {}).innerText || '').trim();
     box.style.background = '#16a34a';
-    box.textContent = '✅ Đã lấy ' + links.length + ' video' + (links.length < want ? ' (kênh chỉ hiện được chừng này)' : '') +
+    box.textContent = '✅ Đã lấy ' + links.length + ' video mới' + (old.size ? ' (bỏ qua ' + old.size + ' video đã lấy lần trước)' : '') + (links.length < want ? ', kênh chỉ còn chừng này' : '') +
       '. BẤM VÀO ĐÂY để mở tool và tải.';
     box.onclick = () => {
+      ids.forEach(i => seen.add(i));
+      try { localStorage.setItem(key, JSON.stringify([...seen].slice(-5000))); } catch (e) {}
       window.open(tool + '/#banhang&ten=' + encodeURIComponent(ten) + '&tai=' + encodeURIComponent(links.join('\n')), '_blank');
       box.remove(); window.__tvTai = 0;
     };
@@ -38,9 +48,10 @@ function fbGrab(tool) {
   box.onclick = finish;
   timer = setInterval(() => {
     grab();
-    box.textContent = '⬇ Đang lấy video: ' + Math.min(found.size, want) + '/' + want + ' … (bấm để dừng sớm)';
-    if (found.size >= want || ++turns > 200) return finish();
-    if (found.size === last) { if (++still >= 8) return finish(); } else { still = 0; last = found.size; }
+    box.textContent = '⬇ Đang lấy video mới: ' + Math.min(found.size, want) + '/' + want + (old.size ? ' (bỏ qua ' + old.size + ' đã lấy)' : '') + ' … (bấm để dừng sớm)';
+    if (found.size >= want || ++turns > 300) return finish();
+    const all = found.size + old.size;
+    if (all === last) { if (++still >= 8) return finish(); } else { still = 0; last = all; }
     window.scrollTo(0, document.documentElement.scrollHeight);
   }, 1200);
 }
